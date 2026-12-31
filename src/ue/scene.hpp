@@ -1,6 +1,7 @@
 #pragma once
 #include "story.hpp"
 #include "hands.hpp"
+#include "pursuit.hpp"
 #include <unordered_map>
 #include <array>
 
@@ -44,21 +45,24 @@ inline void travel(int id){
 struct Model {
     Weak actor;
     HandView hand;
+    Skeleton rig;
     Motion motion;
     float scale=1;
     Name head=0;
     Pose last{};
     void erase(){
         hand.clear();
+        rig.releasePose();
         if(auto p=actor.get())destroy(p);
         *this={};
     }
-    bool show(const Header& h,Obj item,int64_t now,bool overlap){
-        Pose p=h.pose;p.pos.z-=h.halfHeight;
-        p.angle={0,h.pose.angle.yaw-90,0};
+    bool show(const Packet& frame,Obj item,const Skeleton& local,bool overlap){
+        const auto& h=frame.h;
+        Pose p=h.pose;
         Obj a=actor.get();
         if(!a){
-            Obj model=load(meshClass(),nullptr,u"/Game/Player/PlayerChild/SkeletalMesh/player_kid.player_kid",nullptr,0,nullptr,true,nullptr);
+            Obj model=local.id && local.id==h.avatarRig?local.asset.get():nullptr;
+            if(!model)model=load(meshClass(),nullptr,u"/Game/Player/PlayerChild/SkeletalMesh/player_kid.player_kid",nullptr,0,nullptr,true,nullptr);
             if(!model)return false;
             // Pose bounds are cached in local space on registration. A translated
             // spawn can double the offset until the first visible mesh tick.
@@ -74,23 +78,45 @@ struct Model {
             setScale(a,{scale,scale,scale});setHidden(m,false,1);setVisible(m,true,1);
             mainPass(m,true);hidden(a,false);setCompTick(m,true);
             makeName(&head,u"DEF-head",1);
-            hand.bind(m);
         }
         auto mesh=component(a,componentClass());
         if(!mesh){erase();return false;}
-        hand.choose(h.held,item,now);
-        motion.play(mesh,h,hand,now);
-        last=smooth(last,p,.65f);place(a,last);
+        if(local.id && h.avatarRig==local.id && local.asset.get() && local.asset.get()!=skeletalAsset(mesh)){
+            rig.releasePose();setMesh(mesh,local.asset.get(),true);motion={};
+        }
+        last=smooth(last,p,.76f);
+        if(rig.apply(mesh,h.avatarRig,frame.actorPose)){
+            auto base=decode(h.avatarBase);
+            if(!sane(base.location,400))base.location={0,0,-h.halfHeight};
+            if(!sane(base.scale,2) || base.scale.z<.1f)base.scale={.7f,.7f,.7f};
+            place(a,last);
+            auto anchor=worldTransform(root(a));anchor.scale={1,1,1};
+            auto body=compose(base,anchor);
+            transformActor(a,body,false,nullptr,1);scale=body.scale.z;
+#ifdef HN_QA
+            if(h.seq%57==0){
+                auto raw=decode(h.avatarBase);auto t=worldTransform(mesh);
+                LOG("render raw=%.2f/%.2f/%.2f pos=%.2f/%.2f/%.2f xyz=%.1f/%.1f/%.1f drawn=%d",
+                    raw.scale.x,raw.scale.y,raw.scale.z,raw.location.x,raw.location.y,raw.location.z,
+                    t.location.x,t.location.y,t.location.z,rendered(a,1));
+            }
+#endif
+            hand.sync(mesh,item,frame,overlap);
+        }else{
+            hand.clear();
+            if(rig.stopped){rig.releasePose();motion={};}
+            auto feet=last;feet.pos.z-=h.halfHeight;feet.angle={0,feet.angle.yaw-90,0};
+            motion.play(mesh,h);place(a,feet);
+        }
         hidden(a,overlap);
-        hand.sync(mesh,last,overlap || (motion.take && now-motion.take<145));
         return true;
     }
     void label(Obj pc,int width,int height,float* out,const Header& h,bool report){
-        Vec v=last.pos;v.z+=scale*310;
+        Vec v=last.pos;v.z+=h.halfHeight+28;
         Obj a=actor.get();Obj m=a?component(a,componentClass()):nullptr;
         Vec pivot=m?bone(m,head,0):Vec{};
-        if(sane(pivot) && pivot.z>last.pos.z+30 && close(last.pos,pivot,scale*380)){
-            v=pivot;v.z+=scale*78;
+        if(sane(pivot) && pivot.z>last.pos.z && close(last.pos,pivot,scale*380)){
+            v=pivot;v.z+=scale*72;
         }
         if(a && report){
             Vec actual=poseOf(a).pos,center{},extent{},sc=getScale(a);
@@ -102,51 +128,6 @@ struct Model {
         if(pc && width>0 && height>0 && project(pc,v,&screen,false)){
             out[0]=screen.x/width;out[1]=screen.y/height;
         }
-    }
-};
-
-struct Neighbor {
-    Weak ref;
-    Capture capture;
-    bool paused=false,actorOn=false,motionOn=false;
-    void restore(){
-        Obj a=ref.get();
-        if(a && paused){
-            if(actorOn)setTick(a,true);
-            if(auto m=movement(a);m && motionOn)setCompTick(m,true);
-        }
-        paused=false;
-    }
-    void update(Obj npc,Header& out,const Header* authority,bool host,bool scripted,Obj human,int64_t now){
-        if(ref.get()!=npc){restore();ref.set(npc);}
-        if(!npc || !root(npc))return;
-        if(scripted)restore();
-        if(host){
-            out.npc=poseOf(npc);
-            bool grabbed=field<uint8_t>(npc,0x71a)!=0;
-            bool dead=human && died(human);
-            bool before=capture.inProgress;
-            if(scripted && capture.inProgress)capture.until=now+2000;
-            if(human && capture.correct(out.npc,out.pose,grabbed,dead,now) && !scripted){
-                place(npc,out.npc);
-            }
-            if(before!=capture.inProgress)LOG("capture %d xyz %.0f %.0f %.0f",int(capture.inProgress),
-                 capture.point.pos.x,capture.point.pos.y,capture.point.pos.z);
-            if(scripted)return;
-            out.caught=capture.inProgress;
-            if(sane(out.npc)){
-                out.neighbor=1;out.behavior=field<uint8_t>(npc,0x750);
-            }else out.npc={};
-        }else if(!scripted && authority && authority->neighbor){
-            if(!paused){
-                actorOn=ticks(npc);setTick(npc,false);
-                if(auto m=movement(npc)){motionOn=compTicks(m);setCompTick(m,false);}
-                paused=true;
-            }
-            place(npc,authority->caught?authority->npc:smooth(poseOf(npc),authority->npc,.8f));
-            if(!authority->caught && authority->behavior<16 && field<uint8_t>(npc,0x750)!=authority->behavior)
-                npcState(npc,authority->behavior);
-        }else restore();
     }
 };
 
@@ -175,7 +156,12 @@ struct Prop {
         int before=read(a);
         if(before<0 || before==value)return;
         switch(kind){
-        case Door:if(value<=3)doorState(a,value,nullptr);break;
+        case Door:if(value<=3){
+#ifdef HN_QA
+            LOG("swing door %s %d to %d",objectName(a).c_str(),before,value);
+#endif
+            swingDoor(a,value,nullptr,0.f);
+        }break;
         case Glass:
             for(int i=0;i<8;i++)if(((value^before)>>i)&1)breakPane(a,i,(value>>i)&1,false);
             break;
@@ -243,12 +229,14 @@ struct Scene {
     Key selected=0,previousItems[4]{};
     uint8_t pickups=0;
     Neighbor neighbor;
+    Skeleton localRig;
     Story story;
     Weak npc;
     uint32_t serial=0;
     int tick=0;
     void detach(){
         story.detach();
+        localRig.releasePose();
         neighbor.restore();
         for(auto& m:models)m.erase();
         for(auto& pair:rigid)pair.second.release();
@@ -430,7 +418,7 @@ struct Scene {
         bool scripted=story.step(ep,out.h,peers,me,mask,warp,now,human,pc,hud);
         for(int i=0;i<4;i++)if(peers[i] && peers[i]->h.level!=level)peers[i]=nullptr;
         if(!npc.get() && tick%12==1)npc.set(one(world,neighborClass()));
-        neighbor.update(npc.get(),out.h,peers[0]?&peers[0]->h:nullptr,me==0,scripted,human,now);
+        if(!scripted && human)sampleHands(human,out,localRig);
         int width=0,height=0;if(pc)viewport(pc,&width,&height);
         for(int i=0;i<4;i++){
             if(i==me)continue;
@@ -442,12 +430,15 @@ struct Scene {
                 auto it=rigid.find(h.held);if(it!=rigid.end())item=it->second.ref.get();
                 if(!item && types.count(h.heldType))item=types[h.heldType].get();
             }
-            if(models[i].show(h,item,now,overlap)){
+            if(models[i].show(*peers[i],item,localRig,overlap)){
                 if(overlap)continue;
                 models[i].label(pc,width,height,hud+8+2*i,h,tick%100==20);
                 hud[4]++;
             }
         }
+        Obj targets[4]{};
+        for(int i=1;i<4;i++)targets[i]=models[i].actor.get();
+        neighbor.update(npc.get(),out,peers,targets,me,scripted,human,now);
         if(!scripted){interact(out,peers,me);physics(out,peers,me);}
         hud[2]=out.h.player;hud[3]=npc.get()?1:0;
         hud[5]=props.size();hud[6]=rigid.size();hud[7]=out.bodies.size();

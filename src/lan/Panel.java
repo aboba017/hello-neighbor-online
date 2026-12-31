@@ -85,7 +85,7 @@ final class Panel {
         }
         if(state==0)invitationId=0;
         if(state==1){
-            String s="Подождите…\n"+(chapter?"Переход в следующую главу":"Ждём остальных игроков")
+            String s="Подождите…\n"+(h[22]==4?"Другие игроки ещё смотрят катсцену":chapter?"Переход в следующую главу":"Ждём остальных игроков")
                 +"    "+(int)h[19]+" / "+(int)h[20];
             if(!s.contentEquals(waiting.getText()))waiting.setText(s);
         }
@@ -268,7 +268,7 @@ final class Panel {
             });
             grow(row,host,0,1);grow(row,find,8,1);add(sheet,row,16);
             add(sheet,button("Настройки мультиплеера",BLUE,()->{notice="";show(ABOUT);}),8);
-            add(sheet,label("До 4 игроков    /    Фанатская сборка 0.2    /    2.3.55",12,SOFT,false),11);
+            add(sheet,label("До 4 игроков    /    Фанатская сборка 0.3    /    2.3.55",12,SOFT,false),11);
             return;
         }
         if(page==ABOUT){

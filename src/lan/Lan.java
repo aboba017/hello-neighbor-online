@@ -9,10 +9,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** One instance per lobby or search. Network I/O never runs on an Android or UE thread. */
 public final class Lan implements AutoCloseable {
-    static final int PORT=38471, DISC=38472, MAGIC=0x484E3405, MAX=49152;
+    static final int PORT=38471, DISC=38472, MAGIC=0x484E3406, MAX=49152;
     static final int HELLO=1, WELCOME=2, REJECT=3, ROSTER=4, START=5,
                      SAMPLE=6, PING=7, READY=8, MENU=9;
-    static final String ASK="HN4/648/5/?", AD="HN4/648/5/!";
+    static final String ASK="HN4/648/6/?", AD="HN4/648/6/!";
     public static final int IDLE=0, SEARCH=1, CONNECTING=2, ROOM=3, PLAY=4, ENDED=5;
     public volatile int mode=IDLE, me=-1, chapter=0, epoch=0;
     public volatile String note="", ip="";

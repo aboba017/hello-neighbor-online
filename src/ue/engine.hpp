@@ -11,9 +11,12 @@ using Name=uint64_t;
 struct XY { float x,y; };
 struct alignas(16) Transform {
     float quat[4]={0,0,0,1};
-    Vec location{};float pad=0;
-    Vec scale{1,1,1};float pad2=0;
+    // The Android build uses scalar FVector storage. Scale starts at byte
+    // 28, followed by two padding words at the end of the aligned struct.
+    Vec location{};
+    Vec scale{1,1,1};float pad[2]{};
 };
+static_assert(offsetof(Transform,scale)==28);
 extern void release(void*) asm("_ZN7FMemory4FreeEPv");
 template<class T> struct Array {
     T* data=nullptr;

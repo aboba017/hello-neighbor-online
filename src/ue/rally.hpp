@@ -45,6 +45,75 @@ struct Barrier {
         return out;
     }
 };
+// A native skip can end a sequence in a single frame, even when it also
+// changes worlds. Keep this latch in Episode, outside the per-map Scene.
+struct Screening {
+    Key id=0;
+    bool done=false,released=false;
+    unsigned ready=0;
+    int64_t sent=0;
+    void start(Key movie){*this={};id=movie;}
+    bool update(Header& self,const Packet* peers[],int me,unsigned roster,int64_t now){
+        if(!id)return false;
+        if(self.film!=id)done=true;
+        unsigned mine=1u<<me;
+        if(!me){
+            if(done)ready|=1;
+            unsigned ack=1;
+            for(int i=1;i<4;i++)if(peers[i] && (roster&(1u<<i))){
+                const Header& h=peers[i]->h;
+                if(h.screening!=id)continue;
+                if(h.end==Finished || h.end==Confirmed)ready|=1u<<i;
+                if(h.end==Confirmed)ack|=1u<<i;
+            }
+            ready&=roster;
+            if(released && ((ack==roster && now-sent>=200) || now-sent>5000)){
+                *this={};return false;
+            }
+            if(!released && done && ready==roster){released=true;sent=now;}
+            self.readyMask=ready;
+        }else if(peers[0]){
+            const Header& host=peers[0]->h;
+            if(host.screening==id){
+                ready=(host.readyMask | (done?mine:0u))&roster;
+                if(host.end==Continue && done)released=true;
+            }else if(released){*this={};return false;}
+        }
+        self.screening=id;
+        self.end=released?(me?Confirmed:Continue):done?Finished:Watching;
+        return done && !released;
+    }
+};
+inline bool targetable(const Header& h,Pose npc){
+    if(!h.player || h.protectedPlayer || h.film || h.end==Finished || h.gate.phase==Arrived)return false;
+    Vec p=h.pose.pos;
+    float d=d2(npc.pos,p);
+    if(d>sq(1375) || std::fabs(p.z-npc.pos.z)>340)return false;
+    float yaw=npc.angle.yaw*.01745329252f;
+    float forward=(p.x-npc.pos.x)*std::cos(yaw)+(p.y-npc.pos.y)*std::sin(yaw);
+    return d<sq(155) || forward>std::sqrt(d)*.38f;
+}
+inline bool inReach(Vec npc,Vec player){
+    return sq(npc.x-player.x)+sq(npc.y-player.y)<sq(166) && std::fabs(npc.z-player.z)<114;
+}
+struct Grab {
+    uint16_t serial=0,handled=0;
+    int victim=0;
+    int64_t until=0,cooldown[4]{};
+    Pose spot{};
+    void start(int slot,Pose pose,int64_t now){
+        if(!++serial)++serial;
+        victim=slot;spot=pose;until=now+1950;cooldown[slot]=now+7400;
+    }
+    bool send(Header& h,int64_t now){
+        if(!victim || now>=until)return false;
+        h.victim=victim;h.catchId=serial;h.npc=spot;h.caught=1;return true;
+    }
+    bool receive(const Header& h,int me){
+        if(!me || h.victim!=me || !h.catchId || h.catchId==handled)return false;
+        handled=h.catchId;return true;
+    }
+};
 struct Capture {
     Pose point{};
     bool inProgress=false,resetIntercepted=false,previous=false,wasNear=false;

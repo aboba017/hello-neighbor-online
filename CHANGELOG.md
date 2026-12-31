@@ -1,5 +1,51 @@
 # Version history · История версий
 
+## [Version 0.3](https://github.com/aboba017/hello-neighbor-online/releases/tag/v0.3)
+
+### Co-op fixes and live poses
+
+#### Added
+
+- The host can select a nearby visible client as the Neighbor’s target and request a route on the game’s navigation mesh. A capture event goes to that player and is handled once.
+- A cutscene exit counter tracks the remaining viewers. Players who skip wait for everyone else to finish or skip. A disconnect updates the group.
+- The host streams the Neighbor’s skeletal pose, eye state and facial morph weights, including when the host is looking away.
+
+#### Fixed
+
+- Remote hands now follow the player’s live pose, including fingers and both arms. Held mesh components use the game’s actual position, orientation and scale during movement and pickup. The old item-name guesses and fixed right-palm attachment have been removed.
+- Door changes now use the game’s animated opening and closing path on the receiving device.
+- Corrected the ARM64 transform layout that made remote avatars appear flattened in a test build.
+- Added an explicit way to join a scene from the invite when local save progress has already skipped the intro.
+
+#### Testing and limitations
+
+Two Android emulators were used to check skipping as host and as client, the Act I window sequence, a client capture, changing facial weights and matching door commands. Four-player lobby, disconnect, packet validation and replay tests passed. This is a test release. Item alignment, all story branches and performance on physical devices still need playtesting.
+
+**Update the whole group to 0.3.** Network packets are incompatible with 0.1 and 0.2.
+
+---
+
+### Исправления кооператива и анимаций
+
+#### Добавлено
+
+- Хост может выбрать целью Соседа видимого игрока рядом и построить маршрут к нему по навигационной сетке игры. Событие поимки адресовано выбранному игроку и обрабатывается один раз.
+- Счётчик ожидания после пропуска катсцены. Пропустивший ждёт, пока остальные досмотрят ролик или тоже его пропустят. Вышедшие игроки исключаются из группы.
+- Хост передаёт движения Соседа, состояние глаз и параметры мимики, даже когда сам смотрит в другую сторону.
+
+#### Исправлено
+
+- Поза рук и пальцев берётся из игры. При ходьбе и подборе передаются положение, поворот и масштаб частей предмета. Убраны подбор хватки по названию и фиксированная привязка всех вещей к правой ладони.
+- На принимающем устройстве двери используют штатное анимированное открывание и закрывание.
+- Исправлено чтение масштаба модели на ARM64. Из-за неправильного смещения данных в тестовой сборке персонаж выглядел плоским.
+- Если сохранение уже пропустило вступление, подключиться к ожиданию можно через приглашение.
+
+#### Проверка и ограничения
+
+На двух эмуляторах Android проверены пропуск со стороны хоста и клиента, сцена с окном в первом акте, поимка клиента, изменение параметров мимики и совпадение команд дверей. Прошли тесты лобби на четыре места, отключения игроков, проверки пакетов и повторной доставки событий. Это тестовый релиз. Точность положения разных предметов, все сюжетные ветки и производительность на настоящих телефонах ещё нужно проверить.
+
+**Обновите всю группу до 0.3.** Версии 0.1 и 0.2 используют другие сетевые пакеты.
+
 ## [Version 0.2](https://github.com/aboba017/hello-neighbor-online/releases/tag/v0.2)
 
 ### Story and player actions

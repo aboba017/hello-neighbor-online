@@ -3,6 +3,60 @@
 #include <iostream>
 #include <limits>
 using namespace hn;
+static void endTest(){
+    Screening h,c;
+    Packet host,one,two,three;
+    const Packet* hp[4]={nullptr,&one,&two,&three};
+    const Packet* cp[4]={&host,nullptr,&two,&three};
+    h.start(144);c.start(144);
+    host.h.level=one.h.level=1;host.h.film=144;
+    assert(!h.update(host.h,hp,0,15,0));
+    // Client skips first. Players 3 and 4 are on different scenes.
+    assert(c.update(one.h,cp,1,15,20));
+    two.h.screening=143;two.h.end=Finished;
+    assert(!h.update(host.h,hp,0,15,50) && h.ready==2);
+    host.h.film=0;host.h.level=2;
+    assert(h.update(host.h,hp,0,15,60) && h.ready==3);
+    two.h.screening=144;
+    assert(h.update(host.h,hp,0,15,90) && h.ready==7);
+    assert(!h.update(host.h,hp,0,7,110) && host.h.end==Continue);
+    assert(!c.update(one.h,cp,1,7,130) && one.h.end==Confirmed);
+    two.h.end=Confirmed;
+    assert(!h.update(host.h,hp,0,7,350) && !h.id);
+    Packet p;
+    one.h.end=Continue;assert(!p.read(one.pack(),false));
+    h.start(151);c.start(151);one.h.film=151;
+    assert(h.update(host.h,hp,0,3,400));
+    assert(!c.update(one.h,cp,1,3,410));
+    assert(h.update(host.h,hp,0,3,420));
+    one.h.film=0;
+    assert(c.update(one.h,cp,1,3,430));
+    assert(!h.update(host.h,hp,0,3,440));
+    std::cout<<"RESULT PASS  skip by either side, late finish, travel, disconnect, stale clip\n";
+}
+static void poseTest(){
+    Packet p,q;auto& h=p.h;
+    h.level=1;h.player=h.neighbor=1;h.avatarRig=1;h.npcRig=2;
+    Joint j{};j.q[3]=32767;h.avatarBase=j;
+    h.held=h.items[0]=223;p.parts.push_back({20,j});
+    h.faceCount=26;h.face[17]=5400;
+    for(int i=0;i<MaxRig;i++){j.index=i;p.actorPose.push_back(j);p.npcPose.push_back(j);}
+    p.steps.resize(MaxSteps,{40,1,Door,1});p.bodies.resize(MaxBodies,{60,{},{},{}});
+    auto b=p.pack();
+    assert(b.size()<=FrameLimit && q.read(b,true) && q.h.face[17]==5400 && q.parts.size()==1);
+    p.actorPose.back().index=2;assert(!q.read(p.pack(),true));p.actorPose.back().index=MaxRig-1;
+    p.npcPose.back().q[3]=1;assert(!q.read(p.pack(),true));
+    Header remote{};remote.player=1;remote.pose.pos.x=110;
+    assert(targetable(remote,{}) && inReach({},remote.pose.pos));
+    remote.protectedPlayer=1;assert(!targetable(remote,{}));
+    remote.protectedPlayer=0;remote.pose.pos.x=-570;assert(!targetable(remote,{}));
+    assert(!inReach({},{70,0,180}) && !inReach({},{190,0,0}));
+    Grab authority,receiver;
+    authority.start(3,{},100);assert(authority.send(h,200));
+    assert(!receiver.receive(h,1) && receiver.receive(h,3) && !receiver.receive(h,3));
+    assert(!authority.send(h,2300));
+    std::cout<<"RESULT PASS  poses, face, attachment, target and addressed catch\n";
+}
 static void storyTest(){
     Packet host,one,two,three;
     const Packet* peers[4]={nullptr,&one,&two,&three};
@@ -48,6 +102,7 @@ static void storyTest(){
     std::cout<<"RESULT PASS  cutscene / transition barrier, departure, stale arrival, release ack, catch return\n";
 }
 int main(){
+    endTest();poseTest();
     storyTest();
     Packet h,p; h.h.level=2;h.h.player=1;h.h.pose.pos={0,0,70};
     h.h.neighbor=1;h.h.npc.pos={120,0,50};h.h.items[1]=98;

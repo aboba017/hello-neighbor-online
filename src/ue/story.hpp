@@ -66,6 +66,7 @@ struct Area {
 };
 struct Episode {
     Barrier group;
+    Screening screening;
     Rally crossing{};
     Pose lastPlayer{};
     bool hadPlayer=false;
@@ -164,7 +165,7 @@ struct Story {
         for(auto& [id,actors]:films)for(auto& weak:actors){
             auto a=weak.get();if(!a || a!=assigned)continue;
             auto f=sequencePlayer(a);
-            if(!f || (!isPlaying(f) && f!=pausedFilm.get()))continue;
+            if(!f || (!isPlaying(f) && !isPaused(f) && f!=pausedFilm.get()))continue;
             auto t=timeOf(f);
             if(t.num<=0 || t.den<=0)continue;
             float seconds=(t.frame+t.sub)*t.den/t.num;
@@ -201,11 +202,23 @@ struct Story {
         float radius=28,height=h.halfHeight;
         if(human)capsule(human,&radius,&height);
         if(!multi){
+            ep.screening={};
             if(barrier.arrived && g.kind==Zone && zones.count(g.id))zones[g.id].restore(true,human);
             arms(false);ep.crossing={};barrier.reset();lock(nullptr,false,false);resume();normalRate();
             return false;
         }
         arms(true);
+        const bool finished=ep.screening.update(h,peers,me,mask,now);
+        if(finished){
+            // Still acknowledge the start if someone pressed skip immediately.
+            if(!me && barrier.released)barrier.host(peers,mask,now);
+            if(me && host && barrier.released && !host->gate.id)barrier.follow({},now);
+            h.gate=barrier.message(!me);
+            hud[18]=1;hud[19]=people(ep.screening.ready|(1<<me));hud[20]=people(mask);
+            hud[21]=0;hud[22]=4;
+            lock(pc,true,true);normalRate();
+            return true;
+        }
         if(me && host){
             if(sameGate(g,host->gate) || validOrder(host->gate,h.level) || !host->gate.id)
                 barrier.follow(host->gate,now);
@@ -240,7 +253,10 @@ struct Story {
                 }
                 LOG("warp %llx -> %.0f %.0f %.0f",(unsigned long long)g.id,h.pose.pos.x,h.pose.pos.y,h.pose.pos.z);
             }
-            bool here=matched;
+            // A save may mark an intro as seen. Let that player explicitly
+            // join at the invite, then wait for the other viewers to finish.
+            bool here=matched || (jump && g.kind==Film && !movie && g.from==h.level &&
+                now-barrier.opened>=4000 && validOrder(g,h.level));
             if(g.kind==Zone && h.player && zones.count(g.id))
                 here=zones[g.id].inside(h.pose.pos,height,radius);
             if(g.kind==Passage)here=h.level==g.to || (h.player && (close(h.pose.pos,g.spot.pos,240) || now<ep.togetherUntil));
@@ -248,7 +264,7 @@ struct Story {
                 barrier.arrived=true;
                 LOG("arrived slot=%d type=%d id=%llx",me,g.kind,(unsigned long long)g.id);
             }
-            if(matched && isPlaying(movie) && !played.count(g.id) && !pausedFilm.get()){
+            if(matched && movie && isPlaying(movie) && !played.count(g.id) && !pausedFilm.get()){
                 holdFilm(movie);pausedFilm.set(movie);
             }
             if(barrier.arrived && g.kind==Zone && human && !close(h.pose.pos,g.spot.pos,20) &&
@@ -264,7 +280,7 @@ struct Story {
             if(g.kind==Zone && zones.count(g.id)){
                 zones[g.id].restore(true,human);scriptUntil=now+3500;ep.togetherUntil=now+10000;
             }else if(g.kind==Film){
-                played.insert(g.id);resume();ep.togetherUntil=now+10000;
+                played.insert(g.id);ep.screening.start(g.id);resume();ep.togetherUntil=now+10000;
             }else if(g.kind==Passage){
                 ep.crossing={};
                 if(h.level!=g.to)ep.travelTo=g.to;
