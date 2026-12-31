@@ -12,7 +12,7 @@
 
 Explore the Neighbor’s house with friends. One phone hosts the session, picks the act and shares the world with up to three other players. Everyone has their own controls, inventory and name tag.
 
-> **0.3** · Shared cutscene exits, live grip poses, client captures, Neighbor expressions and animated doors.
+> **0.3** · Shared cutscene exits, live pose transfer, client captures, Neighbor expressions and animated doors.
 
 ## Before you install
 
@@ -46,6 +46,8 @@ On Windows, run `Get-FileHash .\game.apk -Algorithm SHA256`. The installer also 
 4. **Start together.** Wait for everyone to reach the main menu and join. The host chooses Act I, II, III or the Finale and taps **Начать**. To add someone later, the host returns the group to the lobby first.
 
 **At a story trigger** the first arrival waits. Others can walk over or tap **Телепортироваться к игрокам**. If you skip a supported movie, your game waits until the others finish or skip. The counter updates if someone leaves.
+
+**Known issue in 0.3** — some items, including the trash can lid, appear beside the remote player's hand. The grip is still experimental.
 
 ## How the network works
 

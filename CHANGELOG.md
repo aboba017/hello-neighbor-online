@@ -12,14 +12,14 @@
 
 #### Fixed
 
-- Remote hands now follow the player’s live pose, including fingers and both arms. Held mesh components use the game’s actual position, orientation and scale during movement and pickup. The old item-name guesses and fixed right-palm attachment have been removed.
+- The mod now transmits live player bone transforms and the game’s item transforms. This replaces the old item-name guesses and fixed right-palm attachment.
 - Door changes now use the game’s animated opening and closing path on the receiving device.
 - Corrected the ARM64 transform layout that made remote avatars appear flattened in a test build.
 - Added an explicit way to join a scene from the invite when local save progress has already skipped the intro.
 
 #### Testing and limitations
 
-Two Android emulators were used to check skipping as host and as client, the Act I window sequence, a client capture, changing facial weights and matching door commands. Four-player lobby, disconnect, packet validation and replay tests passed. This is a test release. Item alignment, all story branches and performance on physical devices still need playtesting.
+Two Android emulators were used to check skipping as host and as client, the Act I window sequence, a client capture, changing facial weights and matching door commands. Four-player lobby, disconnect, packet validation and replay tests passed. This is a test release. **Known grip issue** — in a two-device test, a trash can lid appeared beside the remote player while the hand missed its handle. First-person hand poses still need work. Other items, story branches and performance on physical devices need more testing.
 
 **Update the whole group to 0.3.** Network packets are incompatible with 0.1 and 0.2.
 
@@ -35,14 +35,14 @@ Two Android emulators were used to check skipping as host and as client, the Act
 
 #### Исправлено
 
-- Поза рук и пальцев берётся из игры. При ходьбе и подборе передаются положение, поворот и масштаб частей предмета. Убраны подбор хватки по названию и фиксированная привязка всех вещей к правой ладони.
+- Мод передаёт данные костей игрока и положение, поворот и масштаб частей предмета. Убраны подбор хватки по названию и фиксированная привязка всех вещей к правой ладони.
 - На принимающем устройстве двери используют штатное анимированное открывание и закрывание.
 - Исправлено чтение масштаба модели на ARM64. Из-за неправильного смещения данных в тестовой сборке персонаж выглядел плоским.
 - Если сохранение уже пропустило вступление, подключиться к ожиданию можно через приглашение.
 
 #### Проверка и ограничения
 
-На двух эмуляторах Android проверены пропуск со стороны хоста и клиента, сцена с окном в первом акте, поимка клиента, изменение параметров мимики и совпадение команд дверей. Прошли тесты лобби на четыре места, отключения игроков, проверки пакетов и повторной доставки событий. Это тестовый релиз. Точность положения разных предметов, все сюжетные ветки и производительность на настоящих телефонах ещё нужно проверить.
+На двух эмуляторах Android проверены пропуск со стороны хоста и клиента, сцена с окном в первом акте, поимка клиента, изменение параметров мимики и совпадение команд дверей. Прошли тесты лобби на четыре места, отключения игроков, проверки пакетов и повторной доставки событий. Это тестовый релиз. **Известная проблема с хваткой** — при проверке на двух устройствах крышка мусорного бака отображалась рядом с игроком, но кисть не совпадала с ручкой. Нужна доработка позы рук. Остальные предметы, сюжетные ветки и производительность на настоящих телефонах требуют дополнительной проверки.
 
 **Обновите всю группу до 0.3.** Версии 0.1 и 0.2 используют другие сетевые пакеты.
 
