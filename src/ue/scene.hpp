@@ -436,9 +436,7 @@ struct Scene {
                 hud[4]++;
             }
         }
-        Obj targets[4]{};
-        for(int i=1;i<4;i++)targets[i]=models[i].actor.get();
-        neighbor.update(npc.get(),out,peers,targets,me,scripted,human,now);
+        neighbor.update(npc.get(),out,peers,me,scripted,human,now);
         if(!scripted){interact(out,peers,me);physics(out,peers,me);}
         hud[2]=out.h.player;hud[3]=npc.get()?1:0;
         hud[5]=props.size();hud[6]=rigid.size();hud[7]=out.bodies.size();

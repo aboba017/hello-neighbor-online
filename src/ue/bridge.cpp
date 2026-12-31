@@ -6,6 +6,7 @@
 #include <chrono>
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO,"HNCoop",__VA_ARGS__)
 #include "scene.hpp"
+#include "session.hpp"
 
 namespace hn {
 static int64_t clockMs(){
@@ -30,6 +31,7 @@ struct Game {
     int round=0,requested=0,level=0;
     int64_t asked=0,lastCheck=0;
     Episode ep;
+    Session session;
     bool menu=false;
     Weak w;
     Scene scene;
@@ -55,25 +57,35 @@ struct Game {
         out.hud[1]=level;
         if(requested){
             if(level==requested){requested=0;}
-            else if(now-asked>25000){requested=0;out.hud[0]=-1;LOG("travel timeout");return;}
+            else if(now-asked>90000){requested=0;session.finish();out.hud[0]=-1;LOG("travel timeout");return;}
             else{out.hud[0]=3;return;}
         }
         if(round!=in.round){
             int prev=round;round=in.round;ep={};
             if(!round){
                 clear();
+                // Keep any end-of-level autosave on the LAN slots until the
+                // old world has finished unloading.
                 if(prev && level!=MENU){change(MENU);out.hud[0]=3;return;}
             }else{
+                session.finish();
+                if(in.chapter==1){
+                    const bool isolated=session.start();
+                    LOG("Act I session isolated=%d",int(isolated));
+                    if(!isolated){round=0;out.hud[0]=-4;return;}
+                    ep.opening=true;
+                }
                 out.hud[0]=3;
                 change(in.chapter);return;
             }
         }
         if(!round){
+            if(level==MENU && session.temporary.get())session.finish();
             if(!lastCheck || now-lastCheck>700){lastCheck=now;menu=inMainMenu(level);}
             out.hud[0]=menu?1:2;return;
         }
         out.hud[0]=2;
-        if(level==MENU){out.hud[0]=4;return;}
+        if(level==MENU){session.finish();out.hud[0]=4;return;}
         if(!level){out.hud[0]=5;return;}
         Packet packets[4];const Packet* peers[4]{};
         for(int i=0;i<4;i++)if(i!=in.me && packets[i].read(in.data[i],i==0)){

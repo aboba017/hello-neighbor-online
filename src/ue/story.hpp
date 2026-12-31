@@ -5,6 +5,7 @@
 #include <unordered_set>
 
 namespace hn {
+extern void assignMovie(Obj,Obj,bool,bool,bool) asm("_ZN6AHuman11SetCutSceneEP19ALevelSequenceActorbbb");
 inline bool has(const std::string& n,const char* s){return n.find(s)!=std::string::npos;}
 inline bool storyBox(int map,const std::string& actor,const std::string& box,bool native){
     if(native)return true;
@@ -67,6 +68,7 @@ struct Area {
 struct Episode {
     Barrier group;
     Screening screening;
+    bool opening=false;
     Rally crossing{};
     Pose lastPlayer{};
     bool hadPlayer=false;
@@ -87,7 +89,11 @@ struct Story {
     Weak locked,pausedFilm,adjusted;
     float originalRate=1;
     int64_t scriptUntil=0,scanAt=0;
-    Key windowScene=0;
+    Key windowScene=0,intro=0,tour=0,windowTrigger=0;
+    int64_t lastUi=0,sceneReady=0,beginAt=0,forceAt=0,lessonGrace=0;
+    bool popup=false,loadScreen=true;
+    unsigned lessons=0;
+    Key forced=0;
     bool waiting=false,pausedWorld=false;
     int track=0;
     void lock(Obj pc,bool stop,bool pause){
@@ -123,6 +129,8 @@ struct Story {
                 auto name=objectName(asset);
                 if(has(name,"Service") || has(name,"Loading") || has(name,"Loop"))continue;
                 Key id=key(asset);
+                if(map==1 && name=="Act1_Intro_Master")intro=id;
+                if(map==1 && name=="TutorialScene")tour=id;
                 if(map==1 && name=="Act1_Sneaking_Master")windowScene=id;
                 Weak f;f.set(a);films[id].push_back(f);
                 continue;
@@ -137,6 +145,7 @@ struct Story {
                 Obj c=boxes.data[j];if(!c)continue;
                 auto b=objectName(c);if(!storyBox(map,n,b,native))continue;
                 Key id=key(c);if(!id)continue;
+                if(map==1 && b=="BoxCutScene2" && has(n,"BP_Act1_"))windowTrigger=id;
                 Area& z=zones[id];
                 if(z.component.get()!=c){
                     z={};z.owner.set(a);z.component.set(c);
@@ -148,6 +157,44 @@ struct Story {
             }
         }
         scanAt=now+(track++<2?1100:6000);
+    }
+    void inspectUi(int64_t now,bool opening){
+        // Never reuse a positive result across a pause transition. The
+        // widget may already be gone when its native OK button unpauses.
+        if(now-lastUi<110 && !popup)return;
+        lastUi=now;
+        bool tutorial=false,loading=false;
+        if(opening || popup || gamePaused(world)){
+            Array<Obj> widgets;allWidgets(world,&widgets,widgetClass(),true);
+            for(int i=0;i<widgets.count;i++){
+                auto w=widgets.data[i];
+                if(!w || !inViewport(w) || !visible(w))continue;
+                auto name=objectName(w);
+                if(has(name,"BPW_Loading"))loading=true;
+                if(has(name,"BPW_TutorialMobile") || has(name,"TutorialPopup"))tutorial=true;
+            }
+        }
+        if(popup!=tutorial || loading!=loadScreen)LOG("overlay tutorial=%d loading=%d paused=%d",tutorial,loading,gamePaused(world));
+        popup=tutorial;loadScreen=loading;
+    }
+    bool knownClip(Key id)const{return id && (id==intro || id==windowScene || id==tour);}
+    bool launchMissing(Key id,Obj human,int64_t now){
+        // Restrict recovery to the three known Act I clips and an existing
+        // local sequence actor. Prefer the runtime player with BP callbacks.
+        if(!human || !knownClip(id) || !films.count(id) ||
+           played.count(id) || forced==id || now<forceAt || loadScreen || popup || gamePaused(world))return false;
+        Obj choice=nullptr;
+        for(auto& weak:films.at(id)){
+            auto a=weak.get();if(!a || !sequencePlayer(a) || key(sequenceAsset(a))!=id)continue;
+            if(!choice || has(objectName(a),"LevelSequenceActor_"))choice=a;
+        }
+        if(!choice)return false;
+        Obj f=sequencePlayer(choice);
+        forced=id;forceAt=now+1200;
+        assignMovie(human,choice,true,true,true);
+        if(!isPlaying(f))playFilm(f);
+        LOG("story recovery %s playing=%d",objectName(sequenceAsset(choice)).c_str(),isPlaying(f));
+        return isPlaying(f);
     }
     void arms(bool multi){
         for(auto& [id,z]:zones){
@@ -165,7 +212,7 @@ struct Story {
         for(auto& [id,actors]:films)for(auto& weak:actors){
             auto a=weak.get();if(!a || a!=assigned)continue;
             auto f=sequencePlayer(a);
-            if(!f || (!isPlaying(f) && !isPaused(f) && f!=pausedFilm.get()))continue;
+            if(!f || (!isPlaying(f) && !isPaused(f)))continue;
             auto t=timeOf(f);
             if(t.num<=0 || t.den<=0)continue;
             float seconds=(t.frame+t.sub)*t.den/t.num;
@@ -194,6 +241,7 @@ struct Story {
     }
     bool step(Episode& ep,Header& h,const Packet* peers[],int me,int mask,int warp,int64_t now,Obj human,Obj pc,float* hud){
         bool multi=people(mask)>1;
+        if(!beginAt)beginAt=now;
         if(now>=scanAt)scan(h.level,human,now);
         auto& barrier=ep.group;
         auto& g=barrier.route;
@@ -202,13 +250,45 @@ struct Story {
         float radius=28,height=h.halfHeight;
         if(human)capsule(human,&radius,&height);
         if(!multi){
-            ep.screening={};
+            ep.screening={};ep.opening=false;lessons=0;lessonGrace=0;
             if(barrier.arrived && g.kind==Zone && zones.count(g.id))zones[g.id].restore(true,human);
             arms(false);ep.crossing={};barrier.reset();lock(nullptr,false,false);resume();normalRate();
             return false;
         }
         arms(true);
+        hud[23]=movie?1:0;
+        h.opening=ep.opening && h.level==1;
+        inspectUi(now,h.opening);
+        // A tutorial owns input only on the device showing it. All others
+        // pause locally. Never mistake the mod's own pause for a tutorial.
+        // A popup can appear after another player's lesson already paused
+        // this world. Hand pause ownership to the native widget in that case.
+        h.tutorial=popup && gamePaused(world);
+        if(h.tutorial)pausedWorld=false;
+        lessons=lessonMask(peers,mask,me,h.tutorial,lessons);
+        if(lessons)lessonGrace=now+210;
+        if(lessons || now<lessonGrace){
+            h.gate=barrier.message(!me);
+            bool wait=!h.tutorial;
+            if(wait){
+                hud[18]=1;hud[19]=people(mask)-people(lessons);hud[20]=people(mask);hud[22]=5;
+            }
+            lock(pc,wait,wait);normalRate();
+            return true;
+        }
+        if(lessonGrace){
+            lessonGrace=0;lock(pc,false,false);
+        }
+        if(h.opening && !loadScreen && human && !movie && !sceneReady && !gamePaused(world)){
+            auto cam=camera(world,0);
+            if(cam && close(cameraPos(cam),h.pose.pos,260))sceneReady=now;
+        }
+        const bool releasedBefore=ep.screening.released;
         const bool finished=ep.screening.update(h,peers,me,mask,now);
+        if(!releasedBefore && ep.screening.released && ep.screening.id==windowScene){
+            // Count from the party's resume, even after a long skip wait.
+            scriptUntil=now+10500;
+        }
         if(finished){
             // Still acknowledge the start if someone pressed skip immediately.
             if(!me && barrier.released)barrier.host(peers,mask,now);
@@ -219,6 +299,16 @@ struct Story {
             lock(pc,true,true);normalRate();
             return true;
         }
+        if(h.opening && intro && ep.screening.id==intro && ep.screening.released){
+            ep.opening=false;h.opening=0;
+            // A previously completed save can leave the pawn at the house.
+            // Correct only the exit of the first prologue in a fresh lobby.
+            Pose street{{-7589,-11216,1607},{0,81.55f,0}};
+            if(human && !close(h.pose.pos,street.pos,420)){
+                place(human,street);if(pc)face(pc,street.angle);h.pose=poseOf(human);
+                LOG("recovered Act I street spawn");
+            }
+        }
         if(me && host){
             if(sameGate(g,host->gate) || validOrder(host->gate,h.level) || !host->gate.id)
                 barrier.follow(host->gate,now);
@@ -228,35 +318,38 @@ struct Story {
         if(ep.crossing.id && !sameGate(ep.crossing,g) && g.kind!=Passage)barrier.select(ep.crossing,now);
         if(!me && g.kind!=Passage){
             for(int i=1;i<4;i++)if(peers[i] && (mask&(1<<i))){
-                const auto& r=peers[i]->h.gate;
+                const auto& remote=peers[i]->h;
+                const auto& r=remote.gate;
+                if(r.kind==Film && (remote.film!=r.id || played.count(r.id)))continue;
                 if(r.phase==Arrived && (!g.id || r.kind==Passage) && validOrder(r,h.level)){
                     barrier.select(r,now);break;
                 }
             }
         }
-        if(!g.id && h.player && human){
+        if(h.opening && intro && !g.id && !played.count(intro)){
+            barrier.select(offer(intro,Film,1,h.pose),now);
+        }
+        if(!g.id && h.player && human && !h.opening){
             if(movie && !played.count(h.film))barrier.select(offer(h.film,Film,h.level,h.pose),now);
             if(!g.id && !movie)for(auto& [id,z]:zones)if(z.inside(h.pose.pos,height,radius)){
                 barrier.select(offer(id,Zone,h.level,h.pose),now);break;
             }
         }
         if(g.id && !barrier.released){
-            bool jump=warp>0 && unsigned(warp)==barrier.ticket && !barrier.arrived && human && h.player;
+            if(g.kind==Film && !movie && h.level==1 && now-barrier.opened>2800 &&
+               (g.id!=intro || (sceneReady && now-sceneReady>2800)) && launchMissing(g.id,human,now)){
+                movie=currentMovie(human,h);
+            }
+            bool joinable=g.kind!=Film || !knownClip(g.id);
+            bool jump=joinable && warp>0 && unsigned(warp)==barrier.ticket && !barrier.arrived && human && h.player;
             bool matched=(g.kind==Film && h.film==g.id);
             if(jump && !matched && !movie && g.from==h.level && validOrder(g,h.level)){
                 place(human,g.spot);if(pc)face(pc,g.spot.angle);
                 h.pose=poseOf(human);
-                if(g.kind==Film){
-                    for(auto& [id,z]:zones)if(z.inside(h.pose.pos,height,radius)){
-                        z.restore(true,human);break;
-                    }
-                }
                 LOG("warp %llx -> %.0f %.0f %.0f",(unsigned long long)g.id,h.pose.pos.x,h.pose.pos.y,h.pose.pos.z);
             }
-            // A save may mark an intro as seen. Let that player explicitly
-            // join at the invite, then wait for the other viewers to finish.
-            bool here=matched || (jump && g.kind==Film && !movie && g.from==h.level &&
-                now-barrier.opened>=4000 && validOrder(g,h.level));
+            bool here=matched && movie;
+            if(g.kind==Film && !here)barrier.arrived=false;
             if(g.kind==Zone && h.player && zones.count(g.id))
                 here=zones[g.id].inside(h.pose.pos,height,radius);
             if(g.kind==Passage)here=h.level==g.to || (h.player && (close(h.pose.pos,g.spot.pos,240) || now<ep.togetherUntil));
@@ -264,22 +357,27 @@ struct Story {
                 barrier.arrived=true;
                 LOG("arrived slot=%d type=%d id=%llx",me,g.kind,(unsigned long long)g.id);
             }
-            if(matched && movie && isPlaying(movie) && !played.count(g.id) && !pausedFilm.get()){
-                holdFilm(movie);pausedFilm.set(movie);
-            }
             if(barrier.arrived && g.kind==Zone && human && !close(h.pose.pos,g.spot.pos,20) &&
                zones.count(g.id) && !zones[g.id].inside(h.pose.pos,height,radius)){
                 place(human,g.spot);
             }
         }
+        bool wasZone=g.kind==Zone && barrier.released;
+        bool wasWindow=wasZone && g.id==windowTrigger;
         if(!me)barrier.host(peers,mask,now);
-        if(g.phase==Release && !barrier.released){
+        if(wasZone && !g.id){
+            // The final acknowledgement may clear the zone *after* normal
+            // clip selection. Keep the screen blocked for this frame too.
+            Key next=movie?h.film:wasWindow?windowScene:0;
+            if(next && !played.count(next))barrier.select(offer(next,Film,h.level,h.pose),now);
+        }
+        if(g.phase==Release && !barrier.released && (g.kind!=Film || (movie && h.film==g.id))){
             barrier.released=true;
             lock(nullptr,false,false);
             LOG("release type=%d id=%llx mask=%d",g.kind,(unsigned long long)g.id,mask);
             if(g.kind==Zone && zones.count(g.id)){
                 zones[g.id].restore(true,human);scriptUntil=now+3500;ep.togetherUntil=now+10000;
-            }else if(g.kind==Film){
+            }else if(g.kind==Film && movie && h.film==g.id){
                 played.insert(g.id);ep.screening.start(g.id);resume();ep.togetherUntil=now+10000;
             }else if(g.kind==Passage){
                 ep.crossing={};
@@ -287,12 +385,25 @@ struct Story {
             }
         }
         bool pending=g.id && !barrier.released;
-        if(pending && (barrier.arrived || g.kind!=Film || now-barrier.opened>4000)){
-            hud[18]=barrier.arrived?1:2;hud[19]=people(g.members|(barrier.arrived?1<<me:0));hud[20]=people(mask);
-            hud[21]=barrier.ticket;hud[22]=g.kind;
+        bool preload=h.opening && !movie && !played.count(intro);
+        // The native overlap can start the movie while the previous zone is
+        // still being acknowledged. Hold the very first frame through that gap.
+        bool handoff=(g.kind==Zone && barrier.released &&
+            ((movie && !played.count(h.film)) || (g.id==windowTrigger && !played.count(windowScene)))) ||
+            (pending && g.kind==Film && movie && h.film==g.id && !played.count(g.id));
+        if(handoff && movie && isPlaying(movie) && !pausedFilm.get()){
+            holdFilm(movie);pausedFilm.set(movie);
         }
-        if(!pending || g.kind!=Film)resume();
-        lock(pc,pending && barrier.arrived,pending && barrier.arrived && g.kind!=Film);
+        bool blocked=handoff || preload || (pending && (barrier.arrived || (g.kind==Film && knownClip(g.id))));
+        if(pending || preload || handoff){
+            hud[18]=blocked?1:2;
+            hud[19]=people(g.members|(barrier.arrived?1<<me:0));hud[20]=people(mask);
+            hud[21]=barrier.ticket;hud[22]=preload?6:handoff?Film:g.kind;
+            if(!me && ((pending && g.kind==Film && now-barrier.opened>120000) ||
+                        (preload && now-beginAt>125000)))hud[0]=4;
+        }
+        if(!handoff && (!pending || g.kind!=Film))resume();
+        lock(pc,blocked,pending && barrier.arrived && g.kind!=Film);
         if(!pending)matchRate(movie,h,host);else normalRate();
         h.gate=barrier.message(!me);
         if(h.player && !movie && !ep.crossing.id){ep.lastPlayer=h.pose;ep.hadPlayer=true;}
@@ -300,7 +411,7 @@ struct Story {
         // Each local script must retain its own ticking Neighbor until the next shot.
         if(movie)scriptUntil=std::max<int64_t>(scriptUntil,now+(h.film==windowScene?10500:1800));
         if(me && host && host->film)scriptUntil=std::max<int64_t>(scriptUntil,now+400);
-        return movie || now<scriptUntil || (pending && barrier.arrived);
+        return blocked || movie || now<scriptUntil;
     }
 };
 }

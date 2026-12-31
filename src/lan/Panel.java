@@ -25,6 +25,9 @@ final class Panel {
     final FrameLayout root;
     final TextView toggle;
     final TextView waiting,invitation,teleport;
+    final WindowManager windows;
+    final View shield;
+    boolean blocking=false;
     int invitationId;
     long invitationUntil;
     final Labels labels;
@@ -40,6 +43,12 @@ final class Panel {
     AlertDialog dialog;
     Panel(Activity activity){
         a=activity;
+        windows=a.getWindowManager();
+        shield=new View(a){
+            @Override public boolean dispatchTouchEvent(MotionEvent event){return true;}
+            @Override public boolean dispatchGenericMotionEvent(MotionEvent event){return true;}
+        };
+        shield.setClickable(true);
         density=a.getResources().getDisplayMetrics().density;
         prefs=a.getSharedPreferences("house.lan.prefs",Context.MODE_PRIVATE);
         nick=prefs.getString("nick","");
@@ -75,6 +84,27 @@ final class Panel {
         place.topMargin=dp(10);
         root.addView(toggle,place);
     }
+    void shieldInput(boolean enable){
+        if(enable==blocking && (!enable || shield.getParent()!=null))return;
+        blocking=enable;
+        if(!enable){
+            if(shield.getParent()!=null)try{windows.removeViewImmediate(shield);}catch(IllegalArgumentException ignored){}
+            return;
+        }
+        if(open)hide();
+        // A NativeActivity can consume touches before the Java view hierarchy.
+        // A separate touchable panel keeps those events out of UE's input queue.
+        waiting.bringToFront();toggle.setVisibility(View.GONE);
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,-1,
+            WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN |
+            WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT);
+        p.token=a.getWindow().getDecorView().getWindowToken();
+        if(Build.VERSION.SDK_INT>=28)p.layoutInDisplayCutoutMode=WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if(p.token!=null && shield.getParent()==null)try{windows.addView(shield,p);}
+        catch(WindowManager.BadTokenException ignored){} // The in-window overlay stays active until reattach.
+    }
     void rendezvous(boolean playing,long now){
         float[] h=bridge.hud;
         int state=playing?(int)h[18]:0, token=(int)h[21];
@@ -84,12 +114,19 @@ final class Panel {
             invitation.setText(chapter?"Вас ждут у перехода в следующую главу":"Вас ждут возле катсцены");
         }
         if(state==0)invitationId=0;
+        if(state==1 || (playing && h[23]!=0)){
+            if(open)hide();
+            toggle.setVisibility(View.GONE);
+        }
         if(state==1){
-            String s="Подождите…\n"+(h[22]==4?"Другие игроки ещё смотрят катсцену":chapter?"Переход в следующую главу":"Ждём остальных игроков")
+            String s="Подождите…\n"+(h[22]==6?"Загрузка вступления":h[22]==5?"Игроки проходят обучение":
+                h[22]==4?"Другие игроки ещё смотрят катсцену":h[22]==2?"Запускаем катсцену":
+                chapter?"Переход в следующую главу":"Ждём остальных игроков")
                 +"    "+(int)h[19]+" / "+(int)h[20];
             if(!s.contentEquals(waiting.getText()))waiting.setText(s);
         }
         waiting.setVisibility(state==1?View.VISIBLE:View.GONE);
+        shieldInput(state==1);
         invitation.setVisibility(state==2 && now<invitationUntil && !open?View.VISIBLE:View.GONE);
         teleport.setVisibility(state==2 && !open?View.VISIBLE:View.GONE);
     }
@@ -101,7 +138,7 @@ final class Panel {
         active=true;handler.removeCallbacks(pump);
         handler.postDelayed(pump,root.getParent()==null?1400:100);
     }
-    void pause(){active=false;handler.removeCallbacks(pump);}
+    void pause(){active=false;handler.removeCallbacks(pump);shieldInput(false);}
     void dispose(){
         disposed=true;pause();leave();
         if(dialog!=null)dialog.dismiss();
@@ -132,6 +169,10 @@ final class Panel {
             }
             int mode=net==null?Lan.IDLE:net.mode;
             bridge.pump(net);
+            if(mode==Lan.PLAY && bridge.hud[0]==-4){
+                notice="Не удалось открыть отдельное сохранение для кооператива";
+                leave();mode=Lan.IDLE;show(HOME);
+            }
             if(mode==Lan.ROOM)net.ready(bridge.menu());
             if(mode==Lan.PLAY && bridge.hud[0]==4 && net.me==0){net.back();mode=net.mode;}
             if(mode!=lastMode){
@@ -148,7 +189,8 @@ final class Panel {
                 refresh=now+340;
                 boolean play=net!=null && net.mode==Lan.PLAY;
                 boolean showToggle=net!=null || bridge.menu() || bridge.hud[0]<0 || (bridge.hud[0]==0 && now-started>11000);
-                toggle.setVisibility(!open && showToggle?View.VISIBLE:View.GONE);
+                boolean cinematic=play && bridge.hud[23]!=0;
+                toggle.setVisibility(!blocking && !open && !cinematic && showToggle?View.VISIBLE:View.GONE);
                 String caption=play?(bridge.hud[0]==3?"ЗАГРУЗКА…":"LAN   "+net.count()+"/4"):
                     net!=null && net.mode==Lan.ROOM?"ЛОББИ   "+net.count()+"/4":"КООП   •   LAN";
                 toggle.setText(caption);
@@ -268,7 +310,7 @@ final class Panel {
             });
             grow(row,host,0,1);grow(row,find,8,1);add(sheet,row,16);
             add(sheet,button("Настройки мультиплеера",BLUE,()->{notice="";show(ABOUT);}),8);
-            add(sheet,label("До 4 игроков    /    Фанатская сборка 0.3    /    2.3.55",12,SOFT,false),11);
+            add(sheet,label("До 4 игроков    /    Фанатская сборка 0.4    /    2.3.55",12,SOFT,false),11);
             return;
         }
         if(page==ABOUT){

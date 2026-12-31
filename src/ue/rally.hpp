@@ -5,6 +5,16 @@ inline bool sameGate(const Rally& a,const Rally& b){
     return a.id && a.id==b.id && a.kind==b.kind && a.from==b.from && a.to==b.to;
 }
 inline int people(unsigned mask){return __builtin_popcount(mask&15u);}
+inline unsigned lessonMask(const Packet* peers[],unsigned roster,int me,bool local,unsigned last=0){
+    // Missing samples are not dismissals. A peer can be paused while its
+    // connection and seat in the lobby are still active.
+    unsigned mask=0;
+    for(int i=0;i<4;i++){
+        bool shown=i==me ? local : peers[i] ? peers[i]->h.tutorial!=0 : (last & (1u<<i))!=0;
+        if(shown)mask|=1u<<i;
+    }
+    return mask&roster;
+}
 // The host advertises the same decision until all remaining peers have seen
 // it. Readiness is latched locally; a slow frame never counts as a departure.
 struct Barrier {
@@ -29,12 +39,15 @@ struct Barrier {
         for(int i=1;i<4;i++)if((roster&(1<<i)) && peers[i]){
             const Rally& g=peers[i]->h.gate;
             if(!sameGate(g,route))continue;
-            if(g.phase==Arrived || g.phase==Accepted)confirmed|=1<<i;
-            if(g.phase==Accepted)acked|=1<<i;
+            bool running=route.kind!=Film || peers[i]->h.film==route.id;
+            if(running && g.phase==Arrived)confirmed|=1<<i;
+            if(route.phase==Release && g.phase==Accepted){
+                confirmed|=1<<i;acked|=1<<i;
+            }
         }
         route.members=confirmed&roster;
         if(route.phase==Release){
-            if(released && ((acked==roster && now-sent>=450) || now-sent>=5000))reset();
+            if(released && acked==roster && now-sent>=100)reset();
         }else if(confirmed==roster){
             route.phase=Release;sent=now;
         }
@@ -51,11 +64,17 @@ struct Screening {
     Key id=0;
     bool done=false,released=false;
     unsigned ready=0;
-    int64_t sent=0;
+    int64_t sent=0,missing=0;
     void start(Key movie){*this={};id=movie;}
     bool update(Header& self,const Packet* peers[],int me,unsigned roster,int64_t now){
         if(!id)return false;
-        if(self.film!=id)done=true;
+        // The player reference can disappear briefly during a camera handoff.
+        // Wait for a stable end, but block input from the first missing frame.
+        if(!done && self.film==id)missing=0;
+        if(!done && self.film!=id){
+            if(!missing)missing=now;
+            if(now-missing>=140 || self.film)done=true;
+        }
         unsigned mine=1u<<me;
         if(!me){
             if(done)ready|=1;
@@ -67,7 +86,7 @@ struct Screening {
                 if(h.end==Confirmed)ack|=1u<<i;
             }
             ready&=roster;
-            if(released && ((ack==roster && now-sent>=200) || now-sent>5000)){
+            if(released && ack==roster && now-sent>=200){
                 *this={};return false;
             }
             if(!released && done && ready==roster){released=true;sent=now;}
@@ -81,17 +100,19 @@ struct Screening {
         }
         self.screening=id;
         self.end=released?(me?Confirmed:Continue):done?Finished:Watching;
-        return done && !released;
+        return (done || missing) && !released;
     }
 };
-inline bool targetable(const Header& h,Pose npc){
-    if(!h.player || h.protectedPlayer || h.film || h.end==Finished || h.gate.phase==Arrived)return false;
+inline bool targetable(const Header& h,Pose npc,bool tracking=false){
+    if(!h.player || h.protectedPlayer || h.film || h.end==Finished || h.gate.phase==Arrived || h.tutorial || h.opening)return false;
     Vec p=h.pose.pos;
     float d=d2(npc.pos,p);
-    if(d>sq(1375) || std::fabs(p.z-npc.pos.z)>340)return false;
+    if(d>sq(tracking?1800:1500) || std::fabs(p.z-npc.pos.z)>340)return false;
     float yaw=npc.angle.yaw*.01745329252f;
     float forward=(p.x-npc.pos.x)*std::cos(yaw)+(p.y-npc.pos.y)*std::sin(yaw);
-    return d<sq(155) || forward>std::sqrt(d)*.38f;
+    // A close intruder, running feet or a tracked player can draw attention
+    // behind him too. The world trace is always required before a catch.
+    return tracking || d<sq(350) || (d<sq(760) && h.speed>170) || forward>std::sqrt(d)*.22f;
 }
 inline bool inReach(Vec npc,Vec player){
     return sq(npc.x-player.x)+sq(npc.y-player.y)<sq(166) && std::fabs(npc.z-player.z)<114;

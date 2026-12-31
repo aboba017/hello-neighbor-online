@@ -26,7 +26,8 @@ struct Neighbor {
     Capture capture;
     Grab grab;
     bool paused=false,actorOn=false,motionOn=false,originalEyes=false;
-    int64_t steer=0;
+    int64_t steer=0,sighted=0;
+    Vec destination{};
     int chasing=0;
     void restore(){
         rig.releasePose();
@@ -37,48 +38,71 @@ struct Neighbor {
             if(auto m=movement(a);m && motionOn)setCompTick(m,true);
         }
         if(a && chasing)if(auto ai=aiController(a))stopMoving(ai);
-        paused=false;chasing=0;
+        paused=false;chasing=0;sighted=0;steer=0;
     }
-    void pursue(Obj npc,Header& h,const Packet* peers[],Obj targets[],int64_t now){
+    void pursue(Obj npc,Header& h,const Packet* peers[],int64_t now){
         auto ai=aiController(npc);
         if(grab.send(h,now)){
             if(ai && now>=steer){stopMoving(ai);steer=now+240;}
             place(npc,grab.spot);return;
         }
         int slot=0;
-        if(!h.caught && blinded(npc)<=0 && !(field<uint8_t>(npc,0x719)&10)){
+        bool active=!h.caught && blinded(npc)<=0 && !(field<uint8_t>(npc,0x719)&10);
+        if(active){
+            // Compare all players in world space, independently of whether
+            // their visual proxy has spawned or is hidden by the camera.
             float nearest=targetable(h,h.npc) && clearView(npc,h.npc.pos,h.pose.pos)?
-                d2(h.npc.pos,h.pose.pos):sq(1376);
-            for(int i=1;i<4;i++)if(peers[i] && targets[i] && now>=grab.cooldown[i]){
+                d2(h.npc.pos,h.pose.pos):sq(1801);
+            for(int i=1;i<4;i++)if(peers[i] && now>=grab.cooldown[i]){
                 const auto& remote=peers[i]->h;
-                float distance=d2(h.npc.pos,remote.pose.pos);
-                if(distance>=nearest || !targetable(remote,h.npc))continue;
+                bool tracking=i==chasing && now-sighted<1400;
+                float distance=d2(h.npc.pos,remote.pose.pos)*(tracking?.76f:1.f);
+                if(distance>=nearest || !targetable(remote,h.npc,tracking))continue;
                 if(!clearView(npc,h.npc.pos,remote.pose.pos))continue;
                 nearest=distance;slot=i;
             }
         }
         if(!slot){
+            // Finish approaching the last visible point around a corner,
+            // never catch a player through the obstruction.
+            if(active && chasing && peers[chasing] && !peers[chasing]->h.protectedPlayer &&
+               now-sighted<900 && !close(h.npc.pos,destination,100))return;
             if(chasing && ai)stopMoving(ai);
-            chasing=0;return;
+            chasing=0;sighted=0;return;
         }
         auto p=peers[slot]->h.pose.pos;
+        sighted=now;
         if(inReach(h.npc.pos,p)){
             if(ai)stopMoving(ai);
             chasing=0;rotateTo(npc,p);npcState(npc,2);
             grab.start(slot,poseOf(npc),now);grab.send(h,now);
             LOG("caught remote slot=%d event=%d",slot,h.catchId);
-        }else if(ai && (now>=steer || chasing!=slot)){
+        }else if(ai && (now>=steer || chasing!=slot || !close(p,destination,185))){
             // Use the game's navmesh, retaining normal door and wall collisions.
-            int result=moveTo(ai,p,76.f,true,true,true,false,nullptr,true);
+            if(chasing!=slot || close(h.npc.pos,p,450))rotateTo(npc,p);
+            int result=moveTo(ai,p,60.f,true,true,true,false,nullptr,true);
             if(slot!=chasing)LOG("tracking remote slot=%d route=%d",slot,result);
-            chasing=slot;steer=now+350;
+            destination=p;chasing=slot;steer=now+(result==0?130:260);
         }
     }
-    void update(Obj npc,Packet& frame,const Packet* peers[],Obj targets[],int me,bool scripted,Obj human,int64_t now){
+    void update(Obj npc,Packet& frame,const Packet* peers[],int me,bool scripted,Obj human,int64_t now){
         auto& out=frame.h;
         if(ref.get()!=npc){restore();ref.set(npc);capture={};steer=0;}
         if(!npc || !root(npc))return;
-        if(scripted){restore();return;}
+        if(scripted){
+            // While the host waits at an overlap, the other players are
+            // still walking there. Keep their NPC under host authority.
+            if(!me && out.gate.kind==Zone && out.gate.phase==Gathering &&
+               (out.gate.members&1) && !out.film){
+                out.npc=poseOf(npc);
+                if(sane(out.npc)){
+                    out.neighbor=1;out.behavior=field<uint8_t>(npc,0x750);
+                    out.eyes=eyesOpen(npc);rig.sample(component(npc,componentClass()),frame,true);
+                }else out.npc={};
+                return;
+            }
+            restore();return;
+        }
         if(human)out.protectedPlayer=died(human) || atHome(human) || hiding(human)!=nullptr;
         auto m=component(npc,componentClass());
         if(!me){
@@ -89,7 +113,7 @@ struct Neighbor {
             if(!sane(out.npc)){out.npc={};return;}
             out.caught=capture.inProgress;
             out.neighbor=1;
-            pursue(npc,out,peers,targets,now);
+            pursue(npc,out,peers,now);
             out.behavior=field<uint8_t>(npc,0x750);
             out.eyes=eyesOpen(npc);
             rig.sample(m,frame,true);
@@ -104,7 +128,7 @@ struct Neighbor {
             if(host.behavior<16 && field<uint8_t>(npc,0x750)!=host.behavior)npcState(npc,host.behavior);
             if(eyesOpen(npc)!=bool(host.eyes))setEyes(npc,host.eyes);
             if(!rig.apply(m,host.npcRig,peers[0]->npcPose,&host) && rig.stopped)rig.releasePose();
-            if(human && grab.receive(host,me) && !out.protectedPlayer && close(out.pose.pos,host.npc.pos,360)){
+            if(human && !out.protectedPlayer && close(out.pose.pos,host.npc.pos,360) && grab.receive(host,me)){
                 float radius=0,height=0;capsule(npc,&radius,&height);
                 Vec point=host.npc.pos;point.z+=height*.75f;
                 hitPlayer(human,point);

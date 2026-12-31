@@ -25,7 +25,7 @@ inline Pose smooth(Pose p,Pose q,float factor){
             {p.angle.pitch+swing(p.angle.pitch,q.angle.pitch)*factor,p.angle.yaw+swing(p.angle.yaw,q.angle.yaw)*factor,p.angle.roll+swing(p.angle.roll,q.angle.roll)*factor}};
 }
 enum Kind : uint8_t { Door=1, Glass, Lock, Board, Trap, Power };
-constexpr uint32_t Magic=0x484e3407;
+constexpr uint32_t Magic=0x484e3408;
 enum GateType:uint8_t {None=0, Zone=1, Film=2, Passage=3};
 enum Phase:uint8_t {Idle=0, Gathering=1, Arrived=2, Release=3, Accepted=4};
 enum FilmEnd:uint8_t {Off=0, Watching, Finished, Continue, Confirmed};
@@ -59,7 +59,7 @@ struct Header {
     float speed=0;
     Key held=0, film=0,heldType=0;
     float vz=0, seconds=0;
-    uint8_t air=0, caught=0, pickupSeq=0, reserved[5]{};
+    uint8_t air=0, caught=0, pickupSeq=0, tutorial=0, opening=0, reserved[3]{};
     Rally gate{};
     Key screening=0;
     uint8_t end=0, readyMask=0, protectedPlayer=0, eyes=0, victim=0, faceCount=0;
@@ -118,7 +118,8 @@ struct Packet {
            (h.actorBones && (!h.player || !h.avatarRig || !h.avatarBase.valid())) ||
            (h.parts && (!h.held || !h.actorBones)) || (h.npcBones && !h.npcRig) ||
            ((!host || !h.neighbor) && (h.npcBones || h.eyes || h.faceCount || h.victim)))return false;
-        if(h.end>Confirmed || bool(h.end)!=bool(h.screening) || h.readyMask>15 ||
+        if(h.tutorial>1 || h.opening>1 || (h.opening && h.level!=1) ||
+           h.end>Confirmed || bool(h.end)!=bool(h.screening) || h.readyMask>15 ||
            (!host && (h.end==Continue || h.readyMask)) || (host && h.end==Confirmed))return false;
         if(h.air>1 || h.caught>1 || !std::isfinite(h.vz) || std::fabs(h.vz)>50000 ||
            (h.held && (!h.player || std::find(h.items,h.items+4,h.held)==h.items+4)) ||

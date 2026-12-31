@@ -36,7 +36,7 @@ def recipe(target,destination):
     print("Reconstructed game SHA-256",result,flush=True)
 
 def package(version,target,folder):
-    rev={"0.1":1,"0.2":2,"0.3":3}[version]
+    rev={"0.1":1,"0.2":2,"0.3":3,"0.4":4}[version]
     folder.mkdir(exist_ok=True,parents=True)
     release=folder/("HelloNeighbor-LAN-"+version+".apk")
     with tempfile.TemporaryDirectory(dir=sdk) as temp:

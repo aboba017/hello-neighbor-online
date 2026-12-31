@@ -12,6 +12,8 @@ extern void setMorph(Obj,Name,float,bool) asm("_ZN22USkeletalMeshComponent14SetM
 extern void refreshMorph(Obj) asm("_ZN22USkeletalMeshComponent19RefreshMorphTargetsEv");
 extern void overrideMorph(Obj) asm("_ZN22USkeletalMeshComponent31UpdateMorphTargetOverrideCurvesEv");
 extern void refreshRender(Obj) asm("_ZN15UActorComponent26MarkRenderDynamicDataDirtyEv");
+extern void finishBones(Obj) asm("_ZN21USkinnedMeshComponent21FinalizeBoneTransformEv");
+extern void refreshAttachments(Obj,int,uint8_t) asm("_ZN15USceneComponent21UpdateChildTransformsE21EUpdateTransformFlags13ETeleportType");
 extern Transform worldTransform(Obj) asm("_ZNK15USceneComponent22K2_GetComponentToWorldEv");
 extern Transform socketTransform(Obj,Name,int) asm("_ZNK21USkinnedMeshComponent18GetSocketTransformE5FName23ERelativeTransformSpace");
 extern bool eyesOpen(Obj) asm("_ZN9ANeighbor12IsEyesOpenedEv");
@@ -127,7 +129,19 @@ struct Skeleton {
             stopped=true;
         }
         auto b=currentPose(m);if(!b.data || b.count!=count)return false;
-        for(const auto& j:pose)b.data[j.index]=decode(j);
+        // Android's GPU skinning caches the matrices by the engine's pose
+        // revision. Editing the readable array directly left it unchanged.
+        int write=field<int>(m,0x4e8);
+        if(write!=0 && write!=1)return false;
+        auto edit=field<BoneBuffer>(m,0x4a8+16*write);
+        if(!edit.data || edit.count!=count || edit.capacity<edit.count)return false;
+        if(edit.data!=b.data)std::memcpy(edit.data,b.data,count*sizeof(Transform));
+        for(const auto& j:pose)edit.data[j.index]=decode(j);
+        // bNeedToFlipSpaceBaseBuffers is bit 23 of the flags at 0x5fe.
+        // FinalizeBoneTransform swaps the buffers and advances revision.
+        *reinterpret_cast<uint8_t*>(static_cast<char*>(m)+0x600)|=0x80;
+        finishBones(m);
+        refreshAttachments(m,0,0);
         if(npc && !morphs.empty() && morphs.size()==npc->faceCount){
             for(size_t i=0;i<morphs.size();i++)setMorph(m,morphs[i],npc->face[i]/8192.f,false);
             refreshMorph(m);overrideMorph(m);
