@@ -1,5 +1,6 @@
 #pragma once
-#include "engine.hpp"
+#include "story.hpp"
+#include "hands.hpp"
 #include <unordered_map>
 #include <array>
 
@@ -42,15 +43,17 @@ inline void travel(int id){
 
 struct Model {
     Weak actor;
-    int clip=-1;
+    HandView hand;
+    Motion motion;
     float scale=1;
     Name head=0;
     Pose last{};
     void erase(){
+        hand.clear();
         if(auto p=actor.get())destroy(p);
         *this={};
     }
-    bool show(const Header& h){
+    bool show(const Header& h,Obj item,int64_t now,bool overlap){
         Pose p=h.pose;p.pos.z-=h.halfHeight;
         p.angle={0,h.pose.angle.yaw-90,0};
         Obj a=actor.get();
@@ -64,27 +67,22 @@ struct Model {
             a=spawn(world,meshActorClass(),&t,1,nullptr);
             if(!a)return false;
             a=finish(a,&t);if(!a)return false;
-            actor.set(a);clip=-1;last=p;
+            actor.set(a);motion={};last=p;
             auto m=component(a,componentClass());
             if(!m){erase();return false;}
             mobility(m,2);collisions(a,false);setMesh(m,model,true);
             setScale(a,{scale,scale,scale});setHidden(m,false,1);setVisible(m,true,1);
             mainPass(m,true);hidden(a,false);setCompTick(m,true);
             makeName(&head,u"DEF-head",1);
+            hand.bind(m);
         }
-        int anim=h.halfHeight<61?(h.speed>18?4:3):h.speed>345?2:h.speed>18?1:0;
-        if(anim!=clip){
-            static const char16_t* clips[]={
-                u"/Game/Player/hands/player_body_Anim_rig_idle_player.player_body_Anim_rig_idle_player",
-                u"/Game/Player/hands/player_body_Anim_rig_Walking.player_body_Anim_rig_Walking",
-                u"/Game/Player/hands/player_body_Anim_rig_RunCasual.player_body_Anim_rig_RunCasual",
-                u"/Game/Player/hands/player_body_Anim_rig_crouch_idle.player_body_Anim_rig_crouch_idle",
-                u"/Game/Player/hands/player_body_Anim_rig_crouch_walking_forward.player_body_Anim_rig_crouch_walking_forward"};
-            Obj seq=load(animClass(),nullptr,clips[anim],nullptr,0,nullptr,true,nullptr);
-            Obj m=component(a,componentClass());if(m && seq)animate(m,seq,true);
-            clip=anim;
-        }
+        auto mesh=component(a,componentClass());
+        if(!mesh){erase();return false;}
+        hand.choose(h.held,item,now);
+        motion.play(mesh,h,hand,now);
         last=smooth(last,p,.65f);place(a,last);
+        hidden(a,overlap);
+        hand.sync(mesh,last,overlap || (motion.take && now-motion.take<145));
         return true;
     }
     void label(Obj pc,int width,int height,float* out,const Header& h,bool report){
@@ -109,6 +107,7 @@ struct Model {
 
 struct Neighbor {
     Weak ref;
+    Capture capture;
     bool paused=false,actorOn=false,motionOn=false;
     void restore(){
         Obj a=ref.get();
@@ -118,22 +117,34 @@ struct Neighbor {
         }
         paused=false;
     }
-    void update(Obj npc,Header& out,const Header* authority,bool host){
+    void update(Obj npc,Header& out,const Header* authority,bool host,bool scripted,Obj human,int64_t now){
         if(ref.get()!=npc){restore();ref.set(npc);}
         if(!npc || !root(npc))return;
+        if(scripted)restore();
         if(host){
             out.npc=poseOf(npc);
+            bool grabbed=field<uint8_t>(npc,0x71a)!=0;
+            bool dead=human && died(human);
+            bool before=capture.inProgress;
+            if(scripted && capture.inProgress)capture.until=now+2000;
+            if(human && capture.correct(out.npc,out.pose,grabbed,dead,now) && !scripted){
+                place(npc,out.npc);
+            }
+            if(before!=capture.inProgress)LOG("capture %d xyz %.0f %.0f %.0f",int(capture.inProgress),
+                 capture.point.pos.x,capture.point.pos.y,capture.point.pos.z);
+            if(scripted)return;
+            out.caught=capture.inProgress;
             if(sane(out.npc)){
                 out.neighbor=1;out.behavior=field<uint8_t>(npc,0x750);
             }else out.npc={};
-        }else if(authority && authority->neighbor){
+        }else if(!scripted && authority && authority->neighbor){
             if(!paused){
                 actorOn=ticks(npc);setTick(npc,false);
                 if(auto m=movement(npc)){motionOn=compTicks(m);setCompTick(m,false);}
                 paused=true;
             }
-            place(npc,smooth(poseOf(npc),authority->npc,.8f));
-            if(authority->behavior<16 && field<uint8_t>(npc,0x750)!=authority->behavior)
+            place(npc,authority->caught?authority->npc:smooth(poseOf(npc),authority->npc,.8f));
+            if(!authority->caught && authority->behavior<16 && field<uint8_t>(npc,0x750)!=authority->behavior)
                 npcState(npc,authority->behavior);
         }else restore();
     }
@@ -211,11 +222,33 @@ struct Scene {
     std::unordered_map<Key,Prop> props;
     std::unordered_map<Key,Rigid> rigid;
     std::array<Model,4> models{};
+    std::unordered_map<Key,Weak> types;
+    struct Identity {Weak actor;Key value=0;};
+    std::unordered_map<Key,Identity> transient;
+    Key itemKey(Obj a,bool discover=false){
+        if(!a)return 0;
+        Key raw=key(a);
+        auto it=transient.find(raw);
+        if(it!=transient.end() && it->second.actor.get()==a)return it->second.value;
+        if(!discover || !has(objectName(a),"_2147"))return raw;
+        // UE allocates runtime suffixes independently on each device. Bind
+        // once at spawn, before inventory attachment can move the item.
+        auto pos=poseOf(a).pos;if(!sane(pos))return raw;
+        Key id=key(field<Obj>(a,0x10));
+        for(float f:{pos.x,pos.y,pos.z}){id^=uint32_t(int32_t(std::round(f/8.f)));id*=1099511628211ULL;}
+        if(!id || (rigid.count(id) && rigid.at(id).ref.get() && rigid.at(id).ref.get()!=a)
+             || (props.count(id) && props.at(id).ref.get() && props.at(id).ref.get()!=a))id=raw;
+        auto& alias=transient[raw];alias.actor.set(a);alias.value=id;return id;
+    }
+    Key selected=0,previousItems[4]{};
+    uint8_t pickups=0;
     Neighbor neighbor;
+    Story story;
     Weak npc;
     uint32_t serial=0;
     int tick=0;
     void detach(){
+        story.detach();
         neighbor.restore();
         for(auto& m:models)m.erase();
         for(auto& pair:rigid)pair.second.release();
@@ -233,12 +266,13 @@ struct Scene {
             Obj c=primitive(a);
             bool physical=c && (pickup(a) || simulating(c,0));
             if(!physical && !k)continue;
-            Key id=key(a);if(!id)continue;
+            Key id=itemKey(a,true);if(!id)continue;
             if(k){
                 auto& p=props[id];
                 if(p.ref.get()!=a){p={};p.ref.set(a);p.kind=k;}
             }
             if(physical){
+                if(pickup(a))types[key(field<Obj>(a,0x10))].set(a);
                 auto& r=rigid[id];
                 if(r.ref.get()!=a){r={};r.ref.set(a);}
             }
@@ -252,7 +286,19 @@ struct Scene {
         if(sane(v))h.speed=std::min(10000.f,std::sqrt(sq(v.x)+sq(v.y)));
         float radius=0,height=0;capsule(player,&radius,&height);
         if(height>10 && height<300)h.halfHeight=height;
-        if(auto inv=inventory(player))for(int i=0;i<4;i++)h.items[i]=key(itemAt(inv,i));
+        auto mv=movement(player);
+        if(sane(v,50000))h.vz=v.z;
+        if(mv && isA(mv,characterMovementClass()))h.air=airborne(mv);
+        if(auto inv=inventory(player)){
+            for(int i=0;i<4;i++)h.items[i]=itemKey(itemAt(inv,i));
+            auto active=selectedItem(inv);
+            auto id=itemKey(active);
+            if(active && owns(h,id)){
+                h.held=id;h.heldType=key(field<Obj>(active,0x10));
+                if(id!=selected && std::find(previousItems,previousItems+4,id)==previousItems+4)++pickups;
+            }
+        }
+        std::copy(h.items,h.items+4,previousItems);selected=h.held;h.pickupSeq=pickups;
     }
     void interact(Packet& out,const Packet* peers[],int me){
         const bool host=me==0;
@@ -347,32 +393,67 @@ struct Scene {
             }
         }
     }
-    Bytes update(int level,int me,const Packet* peers[],float hud[24]){
+    Bytes update(int level,int me,const Packet* peers[],float hud[24],Episode& ep,int mask,int warp,int64_t now){
         Packet out;out.h.level=level;out.h.seq=++tick;
         if(tick==1 || tick==8 || tick%60==0)scan();
+#ifdef HN_QA
+        if(tick==25 || tick==1200){
+            Array<Obj> list;all(world,actorClass(),&list);
+            for(int i=0;i<list.count;i++){
+                Obj a=list.data[i];if(!a)continue;
+                auto name=objectName(a);
+                if(name.find("Act")==std::string::npos && name.find("Trigger")==std::string::npos &&
+                   name.find("Teleport")==std::string::npos && name.find("Basement")==std::string::npos &&
+                   name.find("Sequence")==std::string::npos && name.find("Tutorial")==std::string::npos)continue;
+                auto bs=components(a,boxClass());
+                for(int j=0;j<bs.count;j++){
+                    Obj c=bs.data[j];Vec v{},e{};float r=0;componentBounds(c,&v,&e,&r);
+                    LOG("BOX %s %s %.0f %.0f %.0f ext %.0f %.0f %.0f gen=%d mode=%d pawn=%d",name.c_str(),objectName(c).c_str(),v.x,v.y,v.z,e.x,e.y,e.z,int((field<unsigned>(c,0x210)&256)!=0),collisionMode(c),collisionReaction(c,2));
+                }
+                if(isA(a,sequenceActorClass()))LOG("FILM %s %s",name.c_str(),objectName(sequenceAsset(a)).c_str());
+            }
+        }
+#endif
         auto pc=controller(world,0);
         auto player=pawn(world,0);
         readPlayer(out.h,player);
+        Obj human=out.h.player?player:nullptr;
+#ifdef HN_QA
+        if(human && tick%240==28){
+            int n=0;
+            for(auto& [key,body]:rigid)if(auto p=body.ref.get();p && pickup(p) && close(poseOf(p).pos,out.h.pose.pos,660) && n++<14){
+                auto v=poseOf(p).pos;
+                LOG("near %s %.0f %.0f %.0f",objectName(p).c_str(),v.x,v.y,v.z);
+            }
+        }
+#endif
+        bool scripted=story.step(ep,out.h,peers,me,mask,warp,now,human,pc,hud);
+        for(int i=0;i<4;i++)if(peers[i] && peers[i]->h.level!=level)peers[i]=nullptr;
+        if(!npc.get() && tick%12==1)npc.set(one(world,neighborClass()));
+        neighbor.update(npc.get(),out.h,peers[0]?&peers[0]->h:nullptr,me==0,scripted,human,now);
         int width=0,height=0;if(pc)viewport(pc,&width,&height);
         for(int i=0;i<4;i++){
             if(i==me)continue;
-            if(!peers[i] || !peers[i]->h.player){models[i].erase();continue;}
+            if(scripted || !peers[i] || peers[i]->h.film || !peers[i]->h.player){models[i].erase();continue;}
             auto& h=peers[i]->h;
-            if(models[i].show(h)){
-                bool overlap=out.h.player && close(out.h.pose.pos,h.pose.pos,45);
-                if(auto actor=models[i].actor.get())hidden(actor,overlap);
+            bool overlap=out.h.player && close(out.h.pose.pos,h.pose.pos,45);
+            Obj item=nullptr;
+            if(owns(h,h.held)){
+                auto it=rigid.find(h.held);if(it!=rigid.end())item=it->second.ref.get();
+                if(!item && types.count(h.heldType))item=types[h.heldType].get();
+            }
+            if(models[i].show(h,item,now,overlap)){
                 if(overlap)continue;
                 models[i].label(pc,width,height,hud+8+2*i,h,tick%100==20);
                 hud[4]++;
             }
         }
-        if(!npc.get() && tick%12==1)npc.set(one(world,neighborClass()));
-        neighbor.update(npc.get(),out.h,peers[0]?&peers[0]->h:nullptr,me==0);
-        interact(out,peers,me);physics(out,peers,me);
+        if(!scripted){interact(out,peers,me);physics(out,peers,me);}
         hud[2]=out.h.player;hud[3]=npc.get()?1:0;
         hud[5]=props.size();hud[6]=rigid.size();hud[7]=out.bodies.size();
         hud[16]=out.steps.size();hud[17]=neighbor.paused?1:0;
         if(tick%100==20){
+            LOG("story id=%llx t=%.2f scripted=%d phase=%d mask=%d capture=%d",(unsigned long long)out.h.film,out.h.seconds,scripted,out.h.gate.phase,mask,int(out.h.caught));
             Vec my=out.h.pose.pos;auto cam=camera(world,0);Vec eye=cam?cameraPos(cam):Vec{};
             Vec n=npc.get()?poseOf(npc.get()).pos:Vec{};
             LOG("local %.0f/%.0f/%.0f eyes %.0f/%.0f/%.0f half=%.0f speed=%.0f npc %.0f/%.0f/%.0f synced=%d",

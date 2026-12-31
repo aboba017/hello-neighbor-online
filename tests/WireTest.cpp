@@ -1,9 +1,54 @@
-#include "../src/ue/wire.hpp"
+#include "../src/ue/rally.hpp"
 #include <cassert>
 #include <iostream>
 #include <limits>
 using namespace hn;
+static void storyTest(){
+    Packet host,one,two,three;
+    const Packet* peers[4]={nullptr,&one,&two,&three};
+    Rally zone{381,{{450,20,10},{0,90,0}},Zone,1,0,Arrived};
+    Barrier gate,client;
+    one.h.gate=zone;
+    gate.select(one.h.gate,10);
+    gate.host(peers,15,20);
+    assert(gate.route.members==2 && gate.route.phase==Gathering);
+    client.follow(gate.message(true),35);
+    client.arrived=true;two.h.gate=client.message(false);
+    gate.arrived=true;gate.host(peers,15,40);
+    assert(gate.route.members==7 && gate.route.phase==Gathering);
+    three.h.gate=zone;three.h.gate.id++;
+    gate.host(peers,15,50);assert(gate.route.phase==Gathering);
+    // The fourth player leaves, so three participants can proceed.
+    gate.host(peers,7,60);assert(gate.route.phase==Release);
+    client.follow(gate.message(true),70);assert(client.route.phase==Release);
+    gate.released=true;client.released=true;
+    two.h.gate=client.message(false);
+    gate.host(peers,7,550);assert(gate.route.id==381);
+    one.h.gate.phase=Accepted;
+    gate.host(peers,7,560);assert(!gate.route.id);
+    client.follow({},570);assert(!client.route.id);
+    for(auto kind:{Film,Passage}){
+        zone.kind=kind; zone.to=(kind==Passage?2:0);
+        gate.select(zone,600);gate.arrived=true;
+        gate.host(peers,3,601);assert(gate.route.phase==Gathering);
+        one.h.gate=zone;gate.host(peers,3,610);assert(gate.route.phase==Release);
+        host.h.level=1;host.h.gate=gate.message(true);
+        Packet q;assert(q.read(host.pack(),true) && !q.read(host.pack(),false));
+        host.h.gate.spot.pos.x=std::numeric_limits<float>::infinity();
+        assert(!q.read(host.pack(),true));
+    }
+    Capture c;
+    Pose player={{20,40,120},{}},npc={{50,60,120},{}};
+    assert(!c.correct(npc,player,true,false,120));
+    npc.pos={5200,1900,100};
+    assert(c.correct(npc,player,false,true,200) && npc.pos.x==50);
+    player.pos={1200,1100,100};
+    assert(c.correct(npc,player,false,false,900));
+    assert(!c.correct(npc,player,false,false,2000));
+    std::cout<<"RESULT PASS  cutscene / transition barrier, departure, stale arrival, release ack, catch return\n";
+}
 int main(){
+    storyTest();
     Packet h,p; h.h.level=2;h.h.player=1;h.h.pose.pos={0,0,70};
     h.h.neighbor=1;h.h.npc.pos={120,0,50};h.h.items[1]=98;
     h.steps={{101,1,Door,1},{21,2,Glass,0x03},{25,3,Board,1},{33,4,Lock,1},{17,6,Trap,2},{20,7,Power,0}};
@@ -14,6 +59,10 @@ int main(){
     assert(permitted(h.h,{0,0,0},Door) && !permitted(h.h,{650,0,0},Door));
     for(size_t i=0;i<b.size();++i)assert(!p.read(Bytes(b.begin(),b.begin()+i),true));
     h.h.neighbor=0;assert(p.read(h.pack(),false));
+    h.h.air=1;h.h.vz=530;h.h.held=98;h.h.heldType=121;h.h.pickupSeq=2;
+    assert(p.read(h.pack(),false) && p.h.held==98 && p.h.air && p.h.vz==530 && p.h.pickupSeq==2);
+    h.h.held=99;assert(!p.read(h.pack(),false));h.h.held=98;
+    h.h.caught=1;assert(!p.read(h.pack(),false));h.h.caught=0;
     h.h.pose.pos.x=std::numeric_limits<float>::quiet_NaN();assert(!p.read(h.pack(),false));h.h.pose.pos.x=0;
     h.steps[0].value=6;assert(!p.read(h.pack(),true));h.steps[0].value=3;
     h.steps.resize(1400,h.steps[0]);h.bodies.resize(400,h.bodies[0]);

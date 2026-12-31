@@ -133,6 +133,45 @@ extern void setTrap(Obj,int) asm("_ZN5ATrap12SetTrapStateE10ETrapState");
 extern bool powerBroken(Obj) asm("_ZNK9AElectric18IsBreakElectricityEv");
 extern void breakPower(Obj,bool) asm("_ZN9AElectric16BreakElectricityEb");
 extern void npcState(Obj,uint8_t) asm("_ZN9ANeighbor8SetStateE14ENeighborState");
+extern Obj selectedItem(Obj) asm("_ZNK10UInventory16GetCurrentObjectEv");
+extern bool airborne(Obj) asm("_ZNK27UCharacterMovementComponent9IsFallingEv");
+extern Obj characterMovementClass() asm("_ZN27UCharacterMovementComponent11StaticClassEv");
+extern bool died(Obj) asm("_ZN6AHuman6IsDiedEv");
+extern int boneIndex(Obj,Name) asm("_ZNK21USkinnedMeshComponent12GetBoneIndexE5FName");
+extern Obj propActorClass() asm("_ZN16AStaticMeshActor11StaticClassEv");
+extern Obj staticComponentClass() asm("_ZN20UStaticMeshComponent11StaticClassEv");
+extern bool staticMesh(Obj,Obj) asm("_ZN20UStaticMeshComponent13SetStaticMeshEP11UStaticMesh");
+extern int materialCount(Obj) asm("_ZNK20UStaticMeshComponent15GetNumMaterialsEv");
+extern Obj material(Obj,int) asm("_ZNK20UStaticMeshComponent11GetMaterialEi");
+extern void setMaterial(Obj,int,Obj) asm("_ZN19UPrimitiveComponent11SetMaterialEiP18UMaterialInterface");
+extern Vec worldScale(Obj) asm("_ZNK15USceneComponent20K2_GetComponentScaleEv");
+extern Obj actorClass() asm("_ZN6AActor11StaticClassEv");
+extern Obj boxClass() asm("_ZN13UBoxComponent11StaticClassEv");
+extern Obj nativeTriggerClass() asm("_ZN16ACutSceneTrigger11StaticClassEv");
+extern Array<Obj> components(Obj,Obj) asm("_ZNK6AActor23K2_GetComponentsByClassE11TSubclassOfI15UActorComponentE");
+extern void componentBounds(Obj,Vec*,Vec*,float*) asm("_ZN20UKismetSystemLibrary18GetComponentBoundsEPK15USceneComponentR7FVectorS4_Rf");
+extern void generate(Obj,bool) asm("_ZN19UPrimitiveComponent24SetGenerateOverlapEventsEb");
+extern void refreshOverlaps(Obj,bool) asm("_ZN6AActor14UpdateOverlapsEb");
+extern uint8_t collisionType(Obj) asm("_ZNK19UPrimitiveComponent22GetCollisionObjectTypeEv");
+extern void assignMaterial(Obj,int,Obj) asm("_ZN14UMeshComponent11SetMaterialEiP18UMaterialInterface");
+extern uint8_t collisionMode(Obj) asm("_ZNK19UPrimitiveComponent19GetCollisionEnabledEv");
+extern uint8_t collisionReaction(Obj,int) asm("_ZNK19UPrimitiveComponent29GetCollisionResponseToChannelE17ECollisionChannel");
+extern float closest(Obj,const Vec&,Vec*,Name) asm("_ZNK19UPrimitiveComponent26GetClosestPointOnCollisionERK7FVectorRS0_5FName");
+extern Obj sequenceActorClass() asm("_ZN19ALevelSequenceActor11StaticClassEv");
+extern Obj sequenceAsset(Obj) asm("_ZNK19ALevelSequenceActor11GetSequenceEv");
+extern Obj sequencePlayer(Obj) asm("_ZNK19ALevelSequenceActor17GetSequencePlayerEv");
+extern bool isPlaying(Obj) asm("_ZNK25UMovieSceneSequencePlayer9IsPlayingEv");
+extern bool isPaused(Obj) asm("_ZNK25UMovieSceneSequencePlayer8IsPausedEv");
+extern void playFilm(Obj) asm("_ZN25UMovieSceneSequencePlayer4PlayEv");
+extern void holdFilm(Obj) asm("_ZN25UMovieSceneSequencePlayer5PauseEv");
+extern void rateFilm(Obj,float) asm("_ZN25UMovieSceneSequencePlayer11SetPlayRateEf");
+extern float rateOf(Obj) asm("_ZNK25UMovieSceneSequencePlayer11GetPlayRateEv");
+struct QualifiedTime {int frame;float sub;int num,den;};
+extern QualifiedTime timeOf(Obj) asm("_ZNK25UMovieSceneSequencePlayer14GetCurrentTimeEv");
+extern bool gamePaused(Obj) asm("_ZN16UGameplayStatics12IsGamePausedEPK7UObject");
+extern void ignoreMove(Obj,bool) asm("_ZN11AController18SetIgnoreMoveInputEb");
+extern void ignoreLook(Obj,bool) asm("_ZN11AController18SetIgnoreLookInputEb");
+extern void face(Obj,const Rot&) asm("_ZN11AController18SetControlRotationERK8FRotator");
 
 inline void Weak::set(Obj p){if(p)weakSet(this,p);else index=serial=0;}
 inline Obj Weak::get()const{return serial?weakGet(this):nullptr;}
@@ -163,5 +202,10 @@ inline Key key(Obj actor){
     Key k=14695981039346656037ULL;
     for(int i=0;i<s.count-1;i++){k^=s.data[i];k*=1099511628211ULL;}
     return k;
+}
+inline std::string objectName(Obj o){
+    if(!o)return {};
+    auto n=field<Name>(o,0x18);
+    auto u=text(nameStr(&n));return std::string(u.begin(),u.end());
 }
 }

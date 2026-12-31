@@ -1,5 +1,45 @@
 # Version history · История версий
 
+## [Version 0.2](https://github.com/aboba017/hello-neighbor-online/releases/tag/v0.2)
+
+### Story and player actions
+
+#### Added
+
+- Waiting areas at supported cutscenes and chapter transitions. Players already there see a count. The others get a notification and a teleport button.
+- A shared cutscene start with playback speed correction.
+- Remote jump, landing and pickup animations, plus a first pass at displaying the selected inventory item.
+
+#### Fixed
+
+- Local story scripts can control the Neighbor during the prologue window sequence and scripted grab.
+- A player leaving the session no longer counts toward the waiting group.
+- Added a correction for the Neighbor jumping back to his starting point after a host capture.
+
+#### Known issues
+
+Skipping a movie early can still split the group. Some props use a generic grip, remote Neighbor expressions can be missing and doors can snap. The installer uses a repack of the preserved 0.2 sources.
+
+---
+
+### Сюжет и действия игроков
+
+#### Добавлено
+
+- Ожидание у поддерживаемых катсцен и переходов между главами. Пришедшие видят счётчик. Остальные получают уведомление и кнопку телепортации.
+- Общий запуск катсцены и коррекция скорости воспроизведения.
+- Анимации прыжка, приземления и подбора. Другие игроки впервые видят выбранный предмет.
+
+#### Исправлено
+
+- Сюжетные скрипты управляют Соседом во время сцены с окном и захватом в прологе.
+- Вышедший игрок больше не учитывается при ожидании группы.
+- Добавлена коррекция возврата Соседа на стартовую позицию после поимки хоста.
+
+#### Известные проблемы
+
+После пропуска ролика игроки ещё могут разойтись. Для части предметов используется общая хватка. У клиента может отсутствовать мимика Соседа, а двери могут закрываться рывком. Установщик использует пересборку сохранённых исходников 0.2.
+
 ## [Version 0.1](https://github.com/aboba017/hello-neighbor-online/releases/tag/v0.1)
 
 ### First LAN build

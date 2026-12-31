@@ -25,7 +25,14 @@ inline Pose smooth(Pose p,Pose q,float factor){
             {p.angle.pitch+swing(p.angle.pitch,q.angle.pitch)*factor,p.angle.yaw+swing(p.angle.yaw,q.angle.yaw)*factor,p.angle.roll+swing(p.angle.roll,q.angle.roll)*factor}};
 }
 enum Kind : uint8_t { Door=1, Glass, Lock, Board, Trap, Power };
-constexpr uint32_t Magic=0x484e3405;
+constexpr uint32_t Magic=0x484e3406;
+enum GateType:uint8_t {None=0, Zone=1, Film=2, Passage=3};
+enum Phase:uint8_t {Idle=0, Gathering=1, Arrived=2, Release=3, Accepted=4};
+struct Rally {
+    Key id=0;
+    Pose spot{};
+    uint8_t kind=0,from=0,to=0,phase=0,members=0,padding[3]{};
+};
 constexpr int levelCount=21;
 constexpr int MaxSteps=1200, MaxBodies=370;
 struct Header {
@@ -36,6 +43,10 @@ struct Header {
     Key items[4]{};
     uint16_t steps=0,bodies=0;
     float speed=0;
+    Key held=0, film=0,heldType=0;
+    float vz=0, seconds=0;
+    uint8_t air=0, caught=0, pickupSeq=0, reserved[5]{};
+    Rally gate{};
 };
 struct Step {
     Key id;
@@ -49,7 +60,7 @@ struct Body {
     Pose pose;
     Vec v,w;
 };
-static_assert(sizeof(Header)==104 && sizeof(Body)==56 && sizeof(Step)==16,"wire layout");
+static_assert(sizeof(Header)==184 && sizeof(Body)==56 && sizeof(Step)==16,"wire layout");
 struct Packet {
     Header h{};
     std::vector<Step> steps;
@@ -67,6 +78,14 @@ struct Packet {
     bool read(const Bytes &buf,bool host){
         if(buf.size()<sizeof(Header))return false;
         std::memcpy(&h,buf.data(),sizeof(Header));
+        const auto& g=h.gate;
+        if(h.air>1 || h.caught>1 || !std::isfinite(h.vz) || std::fabs(h.vz)>50000 ||
+           (h.held && (!h.player || std::find(h.items,h.items+4,h.held)==h.items+4)) ||
+           (!h.held && h.heldType) || (!host && h.caught) ||
+           !(h.seconds>=0 && h.seconds<=86400) || g.phase>Accepted || g.kind>Passage || !sane(g.spot) ||
+           g.from>levelCount || g.to>levelCount || g.members>15 || (g.id==0)!=(g.kind==None) ||
+           (g.id==0)!=(g.phase==Idle) || (g.id && !g.from) || (g.kind==Passage && (!g.to || g.from==g.to)) ||
+           (g.kind!=Passage && g.to) || (!host && g.phase==Release) || (host && g.phase==Accepted))return false;
         if(h.magic!=Magic || h.level>levelCount || !h.level || h.player>1 || h.neighbor>1 ||
            !(h.halfHeight>0 && h.halfHeight<=500) || !(h.speed>=0 && h.speed<=10000) ||
            !sane(h.pose) || !sane(h.npc) || h.steps>(host?MaxSteps:32) || h.bodies>(host?MaxBodies:12) ||

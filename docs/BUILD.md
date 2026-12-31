@@ -25,14 +25,14 @@ Run in PowerShell from the checkout. Supply a local, compatible base game. Keep 
 ```powershell
 $env:HN_BASE_APK = (Resolve-Path .\hello-neighbor-v2-3-55_mod.apk).Path
 python tools/build.py
-python tools/package.py 0.1
+python tools/package.py 0.2
 .\tools\test.ps1
 ```
 
 The first build creates a signing key under `HN_SDK\local-signing`. Keep that directory private and backed up. A locally generated key cannot update a game signed with another key.
 
 - `dist/HelloNeighbor-LAN-2.3.55-arm64.apk` is the complete, locally signed game for personal testing.
-- `dist/releases/HelloNeighbor-LAN-0.1.apk` is the offline installer. The packaging test reconstructs the complete output stream and verifies its SHA-256 against the local build.
+- `dist/releases/HelloNeighbor-LAN-0.2.apk` is the offline installer. The packaging test reconstructs the complete output stream and verifies its SHA-256 against the local build.
 - The Java tests use real local sockets and four lobby members. With a running Android emulator that supports ARM64 binaries, use `.\tools\test.ps1 -Emulator emulator-5580` to also execute the native packet tests.
 - `adb logcat -s HNCoop` shows mod diagnostics. A QA build can be created with `python tools/build.py --qa`. It is excluded from releases.
 

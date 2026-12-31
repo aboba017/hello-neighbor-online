@@ -33,6 +33,7 @@ public class LanTest {
                 try(Lan dup=join("лев")){waitFor(()->dup.mode==Lan.ENDED && dup.note.contains("занят"),"duplicate nick rejected");}
                 try(Lan b=join("Инна");Lan c=join("Петя")){
                     waitFor(()->h.count()==4 && a.count()==4 && b.count()==4 && c.count()==4,"four members, all rosters");
+                    check(h.participants()==15 && b.participants()==15,"all four in scene barrier");
                     try(Lan e=join("Лишний")){waitFor(()->e.mode==Lan.ENDED && e.note.contains("заполнено"),"fifth rejected");}
                     check(!a.start(2) && !h.start(1),"start guarded");
                     for(int act=1;act<=4;act++){
@@ -50,6 +51,7 @@ public class LanTest {
                         h.back();waitFor(()->a.mode==Lan.ROOM && b.mode==Lan.ROOM && c.mode==Lan.ROOM && c.frames()[0]==null,"round cleanup");
                     }
                     b.close();waitFor(()->c.count()==3 && h.count()==3,"disconnect");
+                    check((c.participants()&(1<<b.me))==0,"left member no longer blocks scene");
                     try(Lan replacement=join("Борис")){waitFor(()->replacement.count()==4 && c.count()==4,"slot reused");}
                     h.close();waitFor(()->a.mode==Lan.ENDED && c.mode==Lan.ENDED,"host quit");
                 }

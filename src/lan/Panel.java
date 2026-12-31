@@ -24,6 +24,9 @@ final class Panel {
     final SharedPreferences prefs;
     final FrameLayout root;
     final TextView toggle;
+    final TextView waiting,invitation,teleport;
+    int invitationId;
+    long invitationUntil;
     final Labels labels;
     final float density;
     Lan net;
@@ -48,6 +51,21 @@ final class Panel {
         root.setClipChildren(false);
         labels=new Labels();
         root.addView(labels,new FrameLayout.LayoutParams(-1,-1));
+        waiting=label("",22,CLOUD,true);
+        waiting.setGravity(Gravity.CENTER);waiting.setBackgroundColor(0xe4102230);
+        waiting.setClickable(true);waiting.setVisibility(View.GONE);
+        root.addView(waiting,new FrameLayout.LayoutParams(-1,-1));
+        invitation=label("",16,CLOUD,true);
+        invitation.setGravity(Gravity.CENTER);invitation.setBackground(bg(INK,MINT,1,7));
+        invitation.setPadding(dp(18),dp(10),dp(18),dp(10));invitation.setVisibility(View.GONE);
+        FrameLayout.LayoutParams banner=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        banner.topMargin=dp(55);root.addView(invitation,banner);
+        teleport=button("Телепортироваться к игрокам",GOLD,()->{
+            if(net!=null && net.mode==Lan.PLAY && bridge.hud[18]==2)bridge.warp=(int)bridge.hud[21];
+        });
+        teleport.setVisibility(View.GONE);
+        FrameLayout.LayoutParams jump=new FrameLayout.LayoutParams(-2,dp(46),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        jump.bottomMargin=dp(24);root.addView(teleport,jump);
         toggle=button("КООП  •  LAN",GOLD,()->{
             if(open){hide();return;}
             show(net==null?(prefs.getBoolean("asked",false)?HOME:ASK):forMode(net.mode));
@@ -56,6 +74,24 @@ final class Panel {
         FrameLayout.LayoutParams place=new FrameLayout.LayoutParams(-2,dp(38),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         place.topMargin=dp(10);
         root.addView(toggle,place);
+    }
+    void rendezvous(boolean playing,long now){
+        float[] h=bridge.hud;
+        int state=playing?(int)h[18]:0, token=(int)h[21];
+        boolean chapter=h[22]==3;
+        if(state==2 && invitationId!=token){
+            invitationId=token;invitationUntil=now+2800;
+            invitation.setText(chapter?"Вас ждут у перехода в следующую главу":"Вас ждут возле катсцены");
+        }
+        if(state==0)invitationId=0;
+        if(state==1){
+            String s="Подождите…\n"+(chapter?"Переход в следующую главу":"Ждём остальных игроков")
+                +"    "+(int)h[19]+" / "+(int)h[20];
+            if(!s.contentEquals(waiting.getText()))waiting.setText(s);
+        }
+        waiting.setVisibility(state==1?View.VISIBLE:View.GONE);
+        invitation.setVisibility(state==2 && now<invitationUntil && !open?View.VISIBLE:View.GONE);
+        teleport.setVisibility(state==2 && !open?View.VISIBLE:View.GONE);
     }
     int dp(float x){return Math.round(x*density);}
     int w(){return (int)(root.getWidth()/density);}
@@ -107,6 +143,7 @@ final class Panel {
                 else if(mode==Lan.CONNECTING)show(WAIT);
             }
             long now=Lan.now();
+            rendezvous(net!=null && net.mode==Lan.PLAY,now);
             if(now>=refresh){
                 refresh=now+340;
                 boolean play=net!=null && net.mode==Lan.PLAY;
@@ -231,7 +268,7 @@ final class Panel {
             });
             grow(row,host,0,1);grow(row,find,8,1);add(sheet,row,16);
             add(sheet,button("Настройки мультиплеера",BLUE,()->{notice="";show(ABOUT);}),8);
-            add(sheet,label("До 4 игроков    /    Фанатская сборка 0.1    /    2.3.55",12,SOFT,false),11);
+            add(sheet,label("До 4 игроков    /    Фанатская сборка 0.2    /    2.3.55",12,SOFT,false),11);
             return;
         }
         if(page==ABOUT){

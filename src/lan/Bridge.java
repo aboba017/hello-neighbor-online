@@ -7,7 +7,8 @@ final class Bridge {
     private boolean linked=false,failed=false;
     private int round,epoch;
     private Lan owner;
-    private static native byte[] exchange(int round,int chapter,int slot,byte[][] peers,float[] hud);
+    int warp;
+    private static native byte[] exchange(int round,int chapter,int slot,byte[][] peers,float[] hud,int roster,int warp);
     void pump(Lan lobby){
         if(failed)return;
         try{
@@ -16,7 +17,9 @@ final class Bridge {
             if(play && (owner!=lobby || epoch!=lobby.epoch)){
                 owner=lobby;epoch=lobby.epoch;round++;
             }
-            byte[] result=exchange(play?round:0,play?lobby.chapter:0,play?lobby.me:-1,play?lobby.frames():null,hud);
+            byte[] result=exchange(play?round:0,play?lobby.chapter:0,play?lobby.me:-1,play?lobby.frames():null,hud,
+                play?lobby.participants():0,play?warp:0);
+            warp=0;
             if(play && result!=null)lobby.publish(result);
         }catch(LinkageError e){failed=true;hud[0]=-3;Log.e("HNCoop","Engine bridge unavailable",e);}
     }

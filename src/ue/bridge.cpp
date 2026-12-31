@@ -13,7 +13,7 @@ static int64_t clockMs(){
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 struct Input {
-    int round=0,chapter=0,me=-1;
+    int round=0,chapter=0,me=-1,mask=0,warp=0;
     Bytes data[4];
 };
 struct Output {
@@ -27,8 +27,9 @@ static Input input;
 static Output output;
 static bool queued=false;
 struct Game {
-    int round=0,requested=0,level=0,lastHost=0;
-    int64_t since=0,asked=0,lastCheck=0;
+    int round=0,requested=0,level=0;
+    int64_t asked=0,lastCheck=0;
+    Episode ep;
     bool menu=false;
     Weak w;
     Scene scene;
@@ -46,17 +47,19 @@ struct Game {
         if(!running || exiting || loading || gc || !world || !gameWorld(world) || !initialized(world) || !begun(world))return;
         auto now=clockMs();
         if(w.get()!=world){
-            scene=Scene{};w.set(world);level=current();since=now;menu=false;lastCheck=0;
+            int old=level;
+            scene=Scene{};w.set(world);level=current();menu=false;lastCheck=0;
+            if(!requested && round && round==in.round)ep.switched(old,level);
             LOG("world %d active, thread %u",level,gameThread);
         }
         out.hud[1]=level;
         if(requested){
-            if(level==requested){requested=0;since=now;}
+            if(level==requested){requested=0;}
             else if(now-asked>25000){requested=0;out.hud[0]=-1;LOG("travel timeout");return;}
             else{out.hud[0]=3;return;}
         }
         if(round!=in.round){
-            int prev=round;round=in.round;lastHost=0;
+            int prev=round;round=in.round;ep={};
             if(!round){
                 clear();
                 if(prev && level!=MENU){change(MENU);out.hud[0]=3;return;}
@@ -74,15 +77,13 @@ struct Game {
         if(!level){out.hud[0]=5;return;}
         Packet packets[4];const Packet* peers[4]{};
         for(int i=0;i<4;i++)if(i!=in.me && packets[i].read(in.data[i],i==0)){
-            int other=packets[i].h.level;
-            if(i==0 && other!=MENU){
-                if(other!=level && now-since>1800 && lastHost!=other){lastHost=other;change(other);out.hud[0]=3;return;}
-                if(other==level)lastHost=level;
-                else if(lastHost==other && now-since>5000){change(other);out.hud[0]=3;return;}
-            }
-            if(other==level)peers[i]=&packets[i];
+            peers[i]=&packets[i];
         }
-        out.packet=scene.update(level,in.me,peers,out.hud);
+        out.packet=scene.update(level,in.me,peers,out.hud,ep,in.mask,in.warp,now);
+        if(ep.travelTo && (in.me || now-ep.group.sent>=300)){
+            int target=ep.travelTo;ep.travelTo=0;ep.hadPlayer=false;
+            if(target!=level){change(target);out.hud[0]=3;return;}
+        }
         if(scene.tick==1 || scene.tick%250==0)
             LOG("map=%d slot=%d player=%.0f npc=%.0f avatars=%.0f props=%.0f bodies=%.0f bytes=%zu",
                 level,in.me,out.hud[2],out.hud[3],out.hud[4],out.hud[5],out.hud[6],out.packet.size());
@@ -109,10 +110,10 @@ static void schedule(){
 }
 }
 extern "C" JNIEXPORT jbyteArray JNICALL Java_lan_Bridge_exchange(
-    JNIEnv* env,jclass,jint round,jint chapter,jint me,jobjectArray frames,jfloatArray hud){
+    JNIEnv* env,jclass,jint round,jint chapter,jint me,jobjectArray frames,jfloatArray hud,jint mask,jint warp){
     using namespace hn;
     if(!hud || env->GetArrayLength(hud)!=24 || (round && (me<0 || me>3 || chapter<1 || chapter>4)))return nullptr;
-    Input next;next.round=round;next.chapter=chapter;next.me=me;
+    Input next;next.round=round;next.chapter=chapter;next.me=me;next.mask=mask&15;next.warp=warp;
     if(round && frames && env->GetArrayLength(frames)==4){
         for(int i=0;i<4;i++){
             auto b=static_cast<jbyteArray>(env->GetObjectArrayElement(frames,i));
@@ -129,6 +130,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_lan_Bridge_exchange(
     bool send=false;
     {
         std::lock_guard<std::mutex> guard(mutex);
+        if(!next.warp && input.round==round)next.warp=input.warp;
         input=std::move(next);
         if(output.round==round){
             std::memcpy(prev.hud,output.hud,sizeof(prev.hud));

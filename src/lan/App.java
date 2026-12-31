@@ -10,7 +10,7 @@ public final class App extends GameApplication implements Application.ActivityLi
     @Override public void onCreate(){
         super.onCreate();
         registerActivityLifecycleCallbacks(this);
-        Log.i("HNCoop","LAN mod 0.1 / 648");
+        Log.i("HNCoop","LAN mod 0.2 / 648");
     }
     @Override public void onActivityResumed(Activity a){
         if(!a.getClass().getName().equals("com.epicgames.ue4.GameActivity"))return;

@@ -6,13 +6,13 @@
 
 **LAN co-op for Android** · 2–4 players · Wi-Fi or mobile hotspot
 
-[**Get the 0.1 installer**](https://github.com/aboba017/hello-neighbor-online/releases/download/v0.1/HelloNeighbor-LAN-0.1.apk) &nbsp; · &nbsp; [Release notes](https://github.com/aboba017/hello-neighbor-online/releases) &nbsp; · &nbsp; [По-русски](README.ru.md)
+[**Get the 0.2 installer**](https://github.com/aboba017/hello-neighbor-online/releases/download/v0.2/HelloNeighbor-LAN-0.2.apk) &nbsp; · &nbsp; [Release notes](https://github.com/aboba017/hello-neighbor-online/releases) &nbsp; · &nbsp; [По-русски](README.ru.md)
 
 </div>
 
 Explore the Neighbor’s house with friends. One phone hosts the session, picks the act and shares the world with up to three other players. Everyone has their own controls, inventory and name tag.
 
-> **0.1** · Reconstructed first release with LAN lobbies and basic world synchronization.
+> **0.2** · Story meeting points, teleport invites, jumps and held items.
 
 ## Before you install
 
@@ -40,12 +40,12 @@ On Windows, run `Get-FileHash .\game.apk -Algorithm SHA256`. The installer also 
 
 ## Play together
 
-1. **Install the mod.** Open the release APK, tap **Choose game APK**, and select your matching base file. Save the LAN edition to Downloads. Open the saved **HelloNeighbor-LAN-0.1-arm64.apk** in Files and install it. Launch **Hello Neighbor • LAN**.
+1. **Install the mod.** Open the release APK, tap **Choose game APK**, and select your matching base file. Save the LAN edition to Downloads. Open the saved **HelloNeighbor-LAN-0.2-arm64.apk** in Files and install it. Launch **Hello Neighbor • LAN**.
 2. **Join the same network.** Use the same Wi-Fi or connect the other phones to one phone’s hotspot. In the main menu open **КООП • LAN**. Accept or change your nickname. Use different names.
 3. **Create or find the lobby.** The host taps **Создать лобби**. Friends tap **Найти лобби** and choose the host. If discovery is blocked, tap **Ввести IP хоста** and enter the IPv4 address shown in the lobby.
 4. **Start together.** Wait for everyone to reach the main menu and join. The host chooses Act I, II, III or the Finale and taps **Начать**. To add someone later, the host returns the group to the lobby first.
 
-This version does not synchronize cutscenes. Stay close when approaching a story trigger.
+**At a story trigger** the first arrival waits. Others can walk over or tap **Телепортироваться к игрокам**. In 0.2, agree on skipping movies together.
 
 ## How the network works
 
