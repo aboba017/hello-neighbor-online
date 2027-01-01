@@ -1,5 +1,41 @@
 # Version history · История версий
 
+## [Version 0.4](https://github.com/aboba017/hello-neighbor-online/releases/tag/v0.4)
+
+### Act I co-op, cutscenes and the Neighbor
+
+**Everyone in the lobby needs 0.4.** Older versions use a different LAN protocol.
+
+#### Changes
+
+- Act I starts with separate co-op save slots. The party watches the opening movie and starts on the street together.
+- Teleporting to a trigger no longer counts as starting the movie. Each device must load the same sequence before playback.
+- The wait screen blocks taps, including Skip. Players who skip wait for the rest of the party before the scripted window capture.
+- When a mobile tutorial pauses one player, the other players wait for the prompt to close.
+- Remote player and Neighbor poses now refresh the UE4 render buffers. The host can track and catch a nearby visible client even if the client's model has not appeared on the host's screen.
+
+#### Testing and limitations
+
+Two Android emulators ran the opening, both orders of arrival at the window, early skip by each side, the scripted capture and the key sequence. A separate close-range chase ended in a client capture. Four-player lobby and ARM64 protocol tests passed. The native tutorial popup, long chases and physical phones still need verification. Some held items may still be misaligned.
+
+### Первый акт, катсцены и Сосед
+
+**Установите 0.4 у всех игроков.** С предыдущими версиями сетевой протокол несовместим.
+
+#### Что изменилось
+
+- Первый акт использует отдельные сохранения кооператива. После общего вступления игроки начинают на дороге.
+- Телепорт к точке запуска больше не засчитывается как просмотр. Игра ждёт, пока у каждого загрузится один и тот же ролик.
+- Экран ожидания блокирует касания, включая кнопку пропуска. Если один игрок пропустил ролик у окна, постановочная поимка ждёт остальных.
+- Когда мобильная подсказка ставит игру на паузу, остальные участники ждут её закрытия.
+- Обновление поз игроков и Соседа исправлено на стороне отрисовки UE4. Сосед может преследовать и ловить видимого клиента, даже если его модель ещё не появилась на экране хоста.
+
+#### Проверка и ограничения
+
+На двух эмуляторах Android проверили вступление, подход к окну в обоих порядках, ранний пропуск хостом и клиентом, постановочную поимку и сцену с ключом. В отдельной погоне с близкой дистанции Сосед поймал клиента. Тесты лобби на четверых и сетевого протокола ARM64 пройдены. Окно обучения в игре, длинную погоню и работу на физических телефонах ещё предстоит проверить. Некоторые предметы всё ещё могут смещаться в руке.
+
+---
+
 ## [Version 0.3](https://github.com/aboba017/hello-neighbor-online/releases/tag/v0.3)
 
 ### Co-op fixes and live poses
